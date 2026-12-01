@@ -33,9 +33,14 @@ build: setup
     nim js --hints:off -d:release --nimcache:{{build_dir}}/nimcache/web -o:{{build_dir}}/web/notes_web.js {{dvs_root}}/conformance/app/notes_web.nim
     cp {{dvs_root}}/conformance/app/web/index.html {{build_dir}}/web/index.html
 
-test: build test-conformance test-protocol test-arm
+test: build test-mutation-engine test-conformance test-protocol test-arm
 
 # §12, through the runner: fast and realistic, and every planted defect.
+# The mutation engine's fail-safes: a red clean run, a hanging arm and its limit, a
+# grade ended by a signal, and one killed outright.
+test-mutation-engine:
+    python3 tests/mutation/test_mutation_engine.py
+
 test-conformance:
     DVS_NOTES_WEB={{build_dir}}/web {{dvs}} conformance --pack {{pack}} --backend "cmd:{{arm}}" \
       --defect stale-read="cmd:{{arm}} --defect stale-read" \
