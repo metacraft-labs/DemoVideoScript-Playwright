@@ -1,41 +1,61 @@
-# dvs4 mutation results — 2026-11-28 13:25:35 +0200
+# dvs4 mutation results — 2026-12-01 11:30:31 +0200
 # kill command: bash -c just lint-types lint-input-rule && just build test-arm && just test-conformance test-protocol
 
-KILLED   P1       88.4s  a locator resolving the first of several candidates instead of reporting ambiguity
-           | cp ../DemoVideoScript/conformance/app/web/index.html $BUILD_DIR/web/index.html
-           | DVS_NOTES_WEB=$BUILD_DIR/web DVS_BIN=$BUILD_DIR/bin/dvs DVS_ROOT=../DemoVideoScript node --test tests/*.test.ts
+KILLED   P1      358.7s  a locator resolving the first of several candidates instead of reporting ambiguity
+           | cp ../dvs-e820/conformance/app/web/index.html $BUILD_DIR/web/index.html
+           | DVS_NOTES_WEB=$BUILD_DIR/web DVS_BIN=$BUILD_DIR/bin/dvs DVS_ROOT=../dvs-e820 node --test tests/*.test.ts
            | error: Recipe `test-arm` failed on line 52 with exit code 1
-KILLED   P2      196.0s  a click's modifiers dropped
-           | DVS_NOTES_WEB=$BUILD_DIR/web DVS_BIN=$BUILD_DIR/bin/dvs DVS_ROOT=../DemoVideoScript node --test tests/*.test.ts
-           | DVS_NOTES_WEB=$BUILD_DIR/web $BUILD_DIR/bin/dvs conformance --pack ../DemoVideoScript/conformance/pack/notes-app.pack.yaml --backend "cmd:node ../DemoVideoScrip
+KILLED   P2      497.9s  a click's modifiers dropped
+           | DVS_NOTES_WEB=$BUILD_DIR/web DVS_BIN=$BUILD_DIR/bin/dvs DVS_ROOT=../dvs-e820 node --test tests/*.test.ts
+           | DVS_NOTES_WEB=$BUILD_DIR/web $BUILD_DIR/bin/dvs conformance --pack ../dvs-e820/conformance/pack/notes-app.pack.yaml --backend "cmd:node ../dvsp-bisect/src/main.
            | error: Recipe `test-conformance` failed on line 45 with exit code 1
-KILLED   P3       79.5s  a stale read: the page is not re-read
-           | cp ../DemoVideoScript/conformance/app/web/index.html $BUILD_DIR/web/index.html
-           | DVS_NOTES_WEB=$BUILD_DIR/web DVS_BIN=$BUILD_DIR/bin/dvs DVS_ROOT=../DemoVideoScript node --test tests/*.test.ts
+KILLED   P3      133.3s  a stale read: the page is not re-read
+           | cp ../dvs-e820/conformance/app/web/index.html $BUILD_DIR/web/index.html
+           | DVS_NOTES_WEB=$BUILD_DIR/web DVS_BIN=$BUILD_DIR/bin/dvs DVS_ROOT=../dvs-e820 node --test tests/*.test.ts
            | error: Recipe `test-arm` failed on line 52 with exit code 1
-KILLED   P4        1.8s  the protocol types drifting from the schema
-           | node scripts/gen-protocol-types.ts ../DemoVideoScript/schemas/v1/backend-protocol.schema.json --check
+KILLED   P4        5.8s  the protocol types drifting from the schema
+           | node scripts/gen-protocol-types.ts ../dvs-e820/schemas/v1/backend-protocol.schema.json --check
            | src/protocol.ts is stale: run scripts/gen-protocol-types.ts
            | error: Recipe `lint-types` failed on line 59 with exit code 1
-KILLED   P5        2.3s  script injection on the send path
+KILLED   P5        8.5s  script injection on the send path
            | node scripts/check-input-rule.ts
-           | script injection on the send path: line 238: await page.evaluate(() => 0);
+           | script injection on the send path: line 243: await page.evaluate(() => 0);
            | error: Recipe `lint-input-rule` failed on line 62 with exit code 1
-KILLED   P6       71.2s  settled after one quiet window: before the page stopped changing
-           | cp ../DemoVideoScript/conformance/app/web/index.html $BUILD_DIR/web/index.html
-           | DVS_NOTES_WEB=$BUILD_DIR/web DVS_BIN=$BUILD_DIR/bin/dvs DVS_ROOT=../DemoVideoScript node --test tests/*.test.ts
+KILLED   P6      147.7s  settled after one quiet window: before the page stopped changing
+           | cp ../dvs-e820/conformance/app/web/index.html $BUILD_DIR/web/index.html
+           | DVS_NOTES_WEB=$BUILD_DIR/web DVS_BIN=$BUILD_DIR/bin/dvs DVS_ROOT=../dvs-e820 node --test tests/*.test.ts
            | error: Recipe `test-arm` failed on line 52 with exit code 1
-KILLED   P6b      99.0s  settled reported at once
-           | cp ../DemoVideoScript/conformance/app/web/index.html $BUILD_DIR/web/index.html
-           | DVS_NOTES_WEB=$BUILD_DIR/web DVS_BIN=$BUILD_DIR/bin/dvs DVS_ROOT=../DemoVideoScript node --test tests/*.test.ts
+KILLED   P6b     144.2s  settled reported at once
+           | cp ../dvs-e820/conformance/app/web/index.html $BUILD_DIR/web/index.html
+           | DVS_NOTES_WEB=$BUILD_DIR/web DVS_BIN=$BUILD_DIR/bin/dvs DVS_ROOT=../dvs-e820 node --test tests/*.test.ts
            | error: Recipe `test-arm` failed on line 52 with exit code 1
-KILLED   P7       99.9s  a recorded frame shown once, however long it stayed on screen: the video shorter than the run
-           | cp ../DemoVideoScript/conformance/app/web/index.html $BUILD_DIR/web/index.html
-           | DVS_NOTES_WEB=$BUILD_DIR/web DVS_BIN=$BUILD_DIR/bin/dvs DVS_ROOT=../DemoVideoScript node --test tests/*.test.ts
+KILLED   P7      277.2s  a recorded frame shown once, however long it stayed on screen: the video shorter than the run
+           | cp ../dvs-e820/conformance/app/web/index.html $BUILD_DIR/web/index.html
+           | DVS_NOTES_WEB=$BUILD_DIR/web DVS_BIN=$BUILD_DIR/bin/dvs DVS_ROOT=../dvs-e820 node --test tests/*.test.ts
            | error: Recipe `test-arm` failed on line 52 with exit code 1
-KILLED   P8       91.1s  a page still redrawing at the settle timeout reported as not progressing
-           | cp ../DemoVideoScript/conformance/app/web/index.html $BUILD_DIR/web/index.html
-           | DVS_NOTES_WEB=$BUILD_DIR/web DVS_BIN=$BUILD_DIR/bin/dvs DVS_ROOT=../DemoVideoScript node --test tests/*.test.ts
+KILLED   P8      348.4s  a page still redrawing at the settle timeout reported as not progressing
+           | cp ../dvs-e820/conformance/app/web/index.html $BUILD_DIR/web/index.html
+           | DVS_NOTES_WEB=$BUILD_DIR/web DVS_BIN=$BUILD_DIR/bin/dvs DVS_ROOT=../dvs-e820 node --test tests/*.test.ts
            | error: Recipe `test-arm` failed on line 52 with exit code 1
+KILLED   P9      387.5s  a Firefox page screencast through the DevTools protocol it does not have
+           | cp ../dvs-e820/conformance/app/web/index.html $BUILD_DIR/web/index.html
+           | DVS_NOTES_WEB=$BUILD_DIR/web DVS_BIN=$BUILD_DIR/bin/dvs DVS_ROOT=../dvs-e820 node --test tests/*.test.ts
+           | error: Recipe `test-arm` failed on line 52 with exit code 1
+KILLED   P10     291.9s  the arm's Firefox contexts opened without the recordVideo its recording needs
+           | cp ../dvs-e820/conformance/app/web/index.html $BUILD_DIR/web/index.html
+           | DVS_NOTES_WEB=$BUILD_DIR/web DVS_BIN=$BUILD_DIR/bin/dvs DVS_ROOT=../dvs-e820 node --test tests/*.test.ts
+           | error: Recipe `test-arm` failed on line 52 with exit code 1
+KILLED   P11     397.5s  a recording that does not say how it was captured: the lower-fidelity capture silent
+           | cp ../dvs-e820/conformance/app/web/index.html $BUILD_DIR/web/index.html
+           | DVS_NOTES_WEB=$BUILD_DIR/web DVS_BIN=$BUILD_DIR/bin/dvs DVS_ROOT=../dvs-e820 node --test tests/*.test.ts
+           | error: Recipe `test-arm` failed on line 52 with exit code 1
+KILLED   P12     323.8s  Playwright's video moved as if it were the screencast's file, not remuxed once its page closed
+           | cp ../dvs-e820/conformance/app/web/index.html $BUILD_DIR/web/index.html
+           | DVS_NOTES_WEB=$BUILD_DIR/web DVS_BIN=$BUILD_DIR/bin/dvs DVS_ROOT=../dvs-e820 node --test tests/*.test.ts
+           | error: Recipe `test-arm` failed on line 52 with exit code 1
+KILLED   P13       9.0s  a page opened without recordVideo recorded as nothing instead of refused
+           | tar -xzf "$DVS_UNDICI_TYPES" -C node_modules/undici-types --strip-components=1
+           | tsc -p .
+           | error: Recipe `lint-types` failed on line 58 with exit code 2
 
-9/9 killed, 0 survived
+14/14 killed, 0 survived

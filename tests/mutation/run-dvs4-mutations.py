@@ -38,6 +38,19 @@ ARMS = [
         "a recorded frame shown once, however long it stayed on screen: the video shorter than the run"),
     Arm("P8", A, "    return this.lastChange > 0 && Date.now() - this.lastChange < PROGRESS_WINDOW_MS;",
         "    return false;", "a page still redrawing at the settle timeout reported as not progressing"),
+    # A browser without the DevTools protocol (Firefox), recorded from
+    # Playwright's video (8150b6b): each arm breaks one part of that path.
+    Arm("P9", R, "    if (!hasDevToolsProtocol(page)) return PageRecorder.playwrightVideo(page, file, fps, videoStartedAt);",
+        "    if (false) return PageRecorder.playwrightVideo(page, file, fps, videoStartedAt);",
+        "a Firefox page screencast through the DevTools protocol it does not have"),
+    Arm("P10", A, "    if (screencasts(browser)) return {};", "    return {};",
+        "the arm's Firefox contexts opened without the recordVideo its recording needs"),
+    Arm("P11", A, "      JSON.stringify({ ...extra, capture: recorder.capture,", "      JSON.stringify({ ...extra,",
+        "a recording that does not say how it was captured: the lower-fidelity capture silent"),
+    Arm("P12", R, '    if (this.capture === "cdp-screencast") {', "    if (true) {",
+        "Playwright's video moved as if it were the screencast's file, not remuxed once its page closed"),
+    Arm("P13", R, "    if (!video) {", "    if (false) {",
+        "a page opened without recordVideo recorded as nothing instead of refused"),
 ]
 
 if __name__ == "__main__":

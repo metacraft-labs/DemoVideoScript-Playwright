@@ -47,6 +47,7 @@ test("a realistic run records a playable video and a still per step", { timeout:
     const v = JSON.parse(readFileSync(join(dir, "session.video.json"), "utf8"));
     assert.ok(v.videoStartedAt > 0 && v.recordingStartedAt > 0, JSON.stringify(v));
     assert.equal(v.leadMs, v.recordingStartedAt - v.videoStartedAt);
+    assert.equal(v.capture, "cdp-screencast");
     // the video covers the whole run: every step ends inside it, and it does
     // not run on far past the last one (it was a third to two thirds of the
     // run when Playwright's own video was used, on a loaded host)
@@ -60,6 +61,31 @@ test("a realistic run records a playable video and a still per step", { timeout:
       assert.ok(existsSync(png), png);
       assert.deepEqual([...readFileSync(png).subarray(1, 4)], [0x50, 0x4e, 0x47]); // "PNG"
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// A browser without the DevTools protocol (Firefox): the arm opens its page
+// with Playwright's recordVideo and records it from that, says so in the
+// recording's timing file (the runner keeps a backend's stderr to itself, so
+// that file is the record a reader has), and the video is a playable Matroska
+// like the screencast's. A Chromium-only recorder failed every Firefox run before its
+// first step.
+const firefoxArm = `cmd:node ${join(root, "src/main.ts")} --binding ${join(root, "tests/support/firefox-binding.ts")}`;
+test("a Firefox run is recorded from Playwright's video, and its timing file says so", { timeout: 600_000 }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "dvs-pw-rec-ff-"));
+  try {
+    const r = run(["run", join(scenarios, "drag-to-reorder.yaml"), "--pack", pack, "--backend", firefoxArm,
+      "--mode", "fast", "--record", "always", "--out", dir]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const video = join(dir, "session.mkv");
+    assert.deepEqual([...readFileSync(video).subarray(0, 4)], [0x1a, 0x45, 0xdf, 0xa3]);
+    assert.equal(probe(video, "stream=codec_name"), "vp8");
+    assert.ok(Number(probe(video, "format=duration")) > 0.5, "the video has a length");
+    const v = JSON.parse(readFileSync(join(dir, "session.video.json"), "utf8"));
+    assert.equal(v.capture, "playwright-recordVideo");
+    assert.ok(v.videoStartedAt > 0 && v.recordingStartedAt >= v.videoStartedAt, JSON.stringify(v));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
