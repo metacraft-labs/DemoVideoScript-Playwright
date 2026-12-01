@@ -10,7 +10,7 @@
 // enforces that on the send path); stages and reads may inject scripts, reads
 // may not change the application (the runner probes for it).
 import type { Browser, BrowserContext, Page } from "playwright-core";
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { PageRecorder } from "./recorder.ts";
 import { BackendError, hit, readNode, SurfaceIndex } from "./surface.ts";
@@ -37,9 +37,12 @@ export interface ArmContext {
    * True: the arm records every page of the application itself while a
    * recording runs, a page a binding opened (an Electron window) as well, so
    * a binding has no need to ask Playwright for a video of its own. An older
-   * arm, which copied the page's Playwright video, leaves it unset.
+   * arm, which copied the page's Playwright video, leaves it unset. False on a
+   * browser without the DevTools protocol (Firefox, WebKit), whose pages the
+   * arm records from Playwright's video: a context a binding opens there must
+   * ask for `recordVideo`, as the arm's own do.
    */
-  readonly recordsPages: true;
+  readonly recordsPages: boolean;
   /** Opens the application's page, in a new browser context. */
   open(url: string, init?: { script?: string | ((arg: any) => void); arg?: unknown; width?: number; height?: number }): Promise<Page>;
 }
@@ -157,13 +160,15 @@ export class Arm {
       browser: undefined, context: undefined, page: undefined, base: ".", state: {},
       videoDir: "",
       videoStartedAt: 0,
-      recordsPages: true,
+      get recordsPages() { return screencasts(self.ctx.browser); },
       async open(url, init) {
         self.ctx.browser ??= await self.chromium.launch();
         const width = init?.width ?? 1024;
         const height = init?.height ?? 600;
-        self.ctx.context = await self.ctx.browser!.newContext({ viewport: { width, height } });
+        self.ctx.context = await self.ctx.browser!.newContext({
+          viewport: { width, height }, ...self.videoOption(self.ctx.browser!, { width, height }) });
         const page = await self.ctx.context.newPage();
+        self.openedAt.set(page, Date.now());
         // on the context, so every page of the application gets it: a second
         // tab (a shared client, a duplicated one) as well as the first
         if (init?.script) await self.ctx.context.addInitScript(init.script as any, init.arg);
@@ -462,8 +467,9 @@ export class Arm {
           } else {
             this.ctx.browser ??= await this.chromium.launch();
             const vp = this.page().viewportSize() ?? { width: 1024, height: 600 };
-            const context = await this.ctx.browser!.newContext({ viewport: vp });
+            const context = await this.ctx.browser!.newContext({ viewport: vp, ...this.videoOption(this.ctx.browser!, vp) });
             page = await context.newPage();
+            this.openedAt.set(page, Date.now());
             ownContext = true;
           }
           await page.goto(url, OPEN_WAIT);
@@ -485,6 +491,7 @@ export class Arm {
           return o;
         });
         const page = await from.page.context().newPage();
+        this.openedAt.set(page, Date.now());
         await page.addInitScript((seed: Record<string, string>) => {
           // only into the tab's first document: its own reloads keep its own
           if (sessionStorage.length === 0) {
@@ -533,25 +540,50 @@ export class Arm {
   /** The pages being recorded now, and the recordings of clients closed meanwhile. */
   private recorders = new Map<Page, PageRecorder>();
   private closedVideos: Array<{ name: string; recorder: PageRecorder }> = [];
+  /** When the arm opened each page: where its Playwright video, if any, begins. */
+  private openedAt = new WeakMap<Page, number>();
+  private saidPlaywrightVideo = false;
+
+  /**
+   * The context option that records a page with Playwright's video, on a
+   * browser the arm cannot screencast (src/recorder.ts); none on one it can.
+   */
+  private videoOption(browser: Browser, size: { width: number; height: number }):
+      { recordVideo?: { dir: string; size: { width: number; height: number } } } {
+    if (screencasts(browser)) return {};
+    this.ctx.videoDir ||= join(process.env.TMPDIR ?? "/tmp", `dvs-pw-video-${process.pid}-${Date.now()}`);
+    return { recordVideo: { dir: this.ctx.videoDir, size } };
+  }
 
   /** While a recording runs, every page of the application is recorded. */
   private async recordPage(page: Page): Promise<void> {
     const rec = this.recording;
     if (!rec || this.recorders.has(page)) return;
     const file = join(rec.dir, `recording-${this.recorders.size + this.closedVideos.length}.mkv`);
-    this.recorders.set(page, await PageRecorder.start(page, file));
+    const recorder = await PageRecorder.start(page, file, undefined, this.openedAt.get(page));
+    if (recorder.capture === "playwright-recordVideo" && !this.saidPlaywrightVideo) {
+      this.saidPlaywrightVideo = true;
+      const engine = page.context().browser()?.browserType().name() ?? "this browser";
+      process.stderr.write(`dvs-playwright: ${engine} has no DevTools protocol to screencast; its pages are ` +
+        `recorded with Playwright's video (lossy VP8, on the compositor's clock), named in each timing file\n`);
+    }
+    this.recorders.set(page, recorder);
   }
 
-  /** Finishes a recording as `<base>.mkv`, with its timing file `<base>.video.json`. */
-  private finish(rec: { dir: string; startedAt: number }, recorder: PageRecorder, base: string,
-                 extra: Record<string, unknown> = {}): string {
+  /**
+   * Finishes a recording as `<base>.mkv`, with its timing file
+   * `<base>.video.json`, which names how the page was captured.
+   */
+  private async finish(rec: { dir: string; startedAt: number }, recorder: PageRecorder, base: string,
+                       extra: Record<string, unknown> = {}): Promise<string> {
     const out = join(rec.dir, `${base}.mkv`);
-    renameSync(recorder.file, out);
+    await recorder.finalize(out);
     // `leadMs` is how far into the video the recording began, so a step's
     // offset in the video is leadMs + (its startMs - recordingStartMs); a
     // client opened after the recording began has a negative one
     writeFileSync(join(rec.dir, `${base}.video.json`),
-      JSON.stringify({ ...extra, videoStartedAt: recorder.startedAt, recordingStartedAt: rec.startedAt,
+      JSON.stringify({ ...extra, capture: recorder.capture,
+                       videoStartedAt: recorder.startedAt, recordingStartedAt: rec.startedAt,
                        leadMs: rec.startedAt - recorder.startedAt }) + "\n");
     return out;
   }
@@ -575,7 +607,7 @@ export class Arm {
     }
     await this.closeApplication();
     for (const { name, recorder } of [...done, ...this.closedVideos]) {
-      files.push(this.finish(rec, recorder, `session.${name}`, { client: name }));
+      files.push(await this.finish(rec, recorder, `session.${name}`, { client: name }));
     }
     this.closedVideos = [];
     return files;
@@ -621,7 +653,7 @@ export class Arm {
         await this.closeApplication();
         this.ctx.page = undefined;
         if (!recorder) return { files: [] };
-        return { files: [this.finish(rec, recorder, "session")] };
+        return { files: [await this.finish(rec, recorder, "session")] };
       }
     }
     throw new BackendError("protocol", `unknown record op '${req.op}'`);
@@ -647,4 +679,13 @@ export class Arm {
     await this.closeApplication();
     await this.ctx.browser?.close().catch(() => {});
   }
+}
+
+/**
+ * Whether the arm screencasts the pages of `browser` itself (Chromium; an
+ * Electron application, which has no browser object), rather than recording
+ * them from Playwright's video (Firefox, WebKit).
+ */
+function screencasts(browser: Browser | undefined): boolean {
+  return !browser || browser.browserType().name() === "chromium";
 }

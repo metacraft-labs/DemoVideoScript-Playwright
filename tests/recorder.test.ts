@@ -92,3 +92,40 @@ test("the recording is the page's pixels, at the page's size", { timeout: 120_00
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// A browser without the DevTools protocol (Firefox): its page is recorded from
+// Playwright's own video, which its context must ask for, and the recorder
+// says so. The finished file is a playable Matroska as long as the page was
+// open; without `recordVideo` the recorder refuses rather than recording
+// nothing.
+test("a Firefox page is recorded from Playwright's video, and says so", { timeout: 180_000 }, async () => {
+  const { firefox } = await import("playwright-core");
+  const dir = mkdtempSync(join(tmpdir(), "dvs-pw-recorder-ff-"));
+  const browser = await firefox.launch();
+  try {
+    const plain = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    await assert.rejects(PageRecorder.start(plain, join(dir, "none.mkv")),
+      (e: Error) => /no DevTools protocol/.test(e.message) && /recordVideo/.test(e.message));
+    await plain.close();
+
+    const context = await browser.newContext({ viewport: { width: 640, height: 360 },
+      recordVideo: { dir, size: { width: 640, height: 360 } } });
+    const openedAt = Date.now();
+    const page = await context.newPage();
+    await page.setContent(BUSY);
+    const rec = await PageRecorder.start(page, join(dir, "page.mkv"), RECORDING_FPS, openedAt);
+    assert.equal(rec.capture, "playwright-recordVideo");
+    assert.equal(rec.startedAt, openedAt);
+    await sleep(3_000);
+    await rec.stop();
+    await context.close();
+    const out = join(dir, "session.mkv");
+    await rec.finalize(out);
+    const ms = duration(out);
+    assert.ok(ms > 1_500, `a ${ms} ms video of a page open for 3 s`);
+    assert.ok(rgb(out, 1).length === 640 * 360 * 3, "a decodable frame of the page's size");
+  } finally {
+    await browser.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

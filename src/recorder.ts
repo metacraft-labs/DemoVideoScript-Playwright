@@ -15,21 +15,36 @@
 // A page that does not repaint sends no frames: its last frame is repeated.
 // The first frame is a screenshot taken at the start, so a page that never
 // repaints is still recorded.
-import type { CDPSession, Page } from "playwright-core";
+//
+// A browser without the DevTools protocol (Firefox, WebKit) cannot be
+// screencast. Its page is recorded with Playwright's own video instead, which
+// the page's context must have been opened with (`recordVideo`; the arm
+// opens its contexts so on such a browser, and `ArmContext.recordsPages` tells
+// a binding to do the same). That capture is the lossy, compositor-clocked one
+// described above, so it is never silent: the arm says so on stderr and the
+// recording's timing file names it (`capture: "playwright-recordVideo"`).
+import type { CDPSession, Page, Video } from "playwright-core";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
 import { BackendError } from "./surface.ts";
 
 /** Frames per second of the recording; the frames are repeated to fill it. */
 export const RECORDING_FPS = 15;
 
+/** How a page was recorded: the lossless screencast, or Playwright's video. */
+export type Capture = "cdp-screencast" | "playwright-recordVideo";
+
 export class PageRecorder {
   /** When the video's first frame is shown (epoch ms). */
   readonly startedAt: number;
   readonly file: string;
-  private ff: ChildProcess;
+  /** How this page is recorded. */
+  capture: Capture = "cdp-screencast";
+  private video: Video | undefined;
+  /** The encoder of the screencast; none for Playwright's video. */
+  private ff: ChildProcess | undefined;
   private exited: Promise<number | null>;
   private stderr = "";
   private cdp: CDPSession | undefined;
@@ -41,22 +56,24 @@ export class PageRecorder {
 
   private fps: number;
 
-  private constructor(file: string, startedAt: number, ff: ChildProcess, fps: number) {
+  private constructor(file: string, startedAt: number, ff: ChildProcess | undefined, fps: number) {
     this.file = file;
     this.startedAt = startedAt;
     this.ff = ff;
     this.fps = fps;
-    ff.stderr?.on("data", (d) => (this.stderr += String(d)));
-    this.exited = new Promise((resolve) => ff.on("close", (code) => resolve(code)));
-    ff.on("error", (e) => (this.broken = String(e)));
-    ff.stdin?.on("error", (e) => (this.broken ||= String(e)));
+    ff?.stderr?.on("data", (d) => (this.stderr += String(d)));
+    this.exited = ff ? new Promise((resolve) => ff.on("close", (code) => resolve(code))) : Promise.resolve(0);
+    ff?.on("error", (e) => (this.broken = String(e)));
+    ff?.stdin?.on("error", (e) => (this.broken ||= String(e)));
   }
 
   /**
    * Starts recording `page` into `file` (Matroska). The video's time 0 is now.
    */
-  static async start(page: Page, file: string, fps = RECORDING_FPS): Promise<PageRecorder> {
+  static async start(page: Page, file: string, fps = RECORDING_FPS,
+                     videoStartedAt?: number): Promise<PageRecorder> {
     mkdirSync(dirname(file), { recursive: true });
+    if (!hasDevToolsProtocol(page)) return PageRecorder.playwrightVideo(page, file, fps, videoStartedAt);
     const startedAt = Date.now();
     const ff = spawn(process.env.FFMPEG_BIN ?? "ffmpeg", [
       "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
@@ -97,6 +114,52 @@ export class PageRecorder {
     return r;
   }
 
+  /**
+   * A page of a browser without the DevTools protocol: Playwright's own video
+   * of it, which began when its context opened the page (`videoStartedAt`,
+   * or now if the opener did not say). Its file exists once the page closes;
+   * `finalize` remuxes it into `file`'s Matroska.
+   */
+  private static playwrightVideo(page: Page, file: string, fps: number,
+                                 videoStartedAt?: number): PageRecorder {
+    const video = page.video();
+    if (!video) {
+      const engine = page.context().browser()?.browserType().name() ?? "this browser";
+      throw new BackendError("unsupported",
+        `recording the page: ${engine} has no DevTools protocol to screencast, and the page's context ` +
+        `was opened without Playwright's recordVideo, the recording used in its place`);
+    }
+    const r = new PageRecorder(file, videoStartedAt ?? Date.now(), undefined, fps);
+    r.capture = "playwright-recordVideo";
+    r.video = video;
+    return r;
+  }
+
+  /**
+   * Moves the finished recording to `out` (Matroska). The screencast's file is
+   * already there; Playwright's video is written once its page has closed,
+   * and is remuxed (its VP8 stream copied as it is).
+   */
+  async finalize(out: string): Promise<void> {
+    if (this.capture === "cdp-screencast") {
+      renameSync(this.file, out);
+      return;
+    }
+    const src = await this.video!.path();
+    const ff = spawn(process.env.FFMPEG_BIN ?? "ffmpeg",
+      ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", src, "-c", "copy", "-f", "matroska", out],
+      { stdio: ["ignore", "ignore", "pipe"] });
+    let err = "";
+    ff.stderr?.on("data", (d) => (err += String(d)));
+    const code = await new Promise<number | null>((resolve) => {
+      ff.on("close", resolve);
+      ff.on("error", (e) => { err ||= String(e); resolve(-1); });
+    });
+    if (code !== 0) {
+      throw new BackendError("internal", `remuxing Playwright's video ${src} into ${out}: ${err.trim() || `ffmpeg exited ${code}`}`);
+    }
+  }
+
   /** The frame shown from `at` (epoch ms) on: the previous one fills the time up to it. */
   private frame(png: Buffer, at: number): void {
     if (this.stopped) return;
@@ -109,13 +172,18 @@ export class PageRecorder {
     if (!this.last || this.broken) return;
     const slot = Math.floor(((at - this.startedAt) * this.fps) / 1000) + (inclusive ? 1 : 0);
     while (this.written < slot) {
-      this.ff.stdin!.write(this.last);
+      this.ff!.stdin!.write(this.last);
       this.written++;
     }
   }
 
   /** Stops recording and finishes the file; returns how long the video is (ms). */
   async stop(): Promise<number> {
+    if (this.capture === "playwright-recordVideo") {
+      // the video ends when its page closes; this only marks the moment
+      this.stopped = true;
+      return Date.now() - this.startedAt;
+    }
     if (this.stopped) return (this.written * 1000) / this.fps;
     // the video ends now: a frame that arrives while the screencast stops is
     // after the end
@@ -125,7 +193,7 @@ export class PageRecorder {
     this.stopped = true;
     await this.cdp?.send("Page.stopScreencast").catch(() => {});
     await this.cdp?.detach().catch(() => {});
-    this.ff.stdin!.end();
+    this.ff!.stdin!.end();
     const code = await this.exited;
     if (code !== 0 || this.broken) {
       throw new BackendError("internal",
@@ -138,8 +206,18 @@ export class PageRecorder {
     clearInterval(this.timer);
     this.stopped = true;
     await this.cdp?.detach().catch(() => {});
-    this.ff.stdin?.end();
-    this.ff.kill("SIGKILL");
+    this.ff?.stdin?.end();
+    this.ff?.kill("SIGKILL");
     await this.exited;
   }
+}
+
+/**
+ * Whether `page` can be screencast through the DevTools protocol: Chromium's
+ * and Electron's pages can (an Electron page has no browser object), Firefox's
+ * and WebKit's cannot.
+ */
+export function hasDevToolsProtocol(page: Page): boolean {
+  const browser = page.context().browser();
+  return !browser || browser.browserType().name() === "chromium";
 }
