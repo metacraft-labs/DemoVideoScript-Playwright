@@ -37,6 +37,7 @@ longer mean what it meant.
 import hashlib
 import json
 import re
+import select
 import os
 import signal
 import subprocess
@@ -63,12 +64,8 @@ ARM_MIN_S = float(os.environ.get("MUTATION_ARM_MIN_S", "300"))
 ARM_TIMEOUT_S = float(os.environ.get("MUTATION_ARM_TIMEOUT_S", "2400"))
 
 
-def kill_session(sid: int):
-    """SIGKILL everything the kill command started: every process in its session
-    `sid` (its process group and any that left the group, as a test that runs a
-    tool in a process group of its own does), and every descendant of it that
-    left the session too, found through the parent links while its parents are
-    alive. Descendants first, so that none is orphaned before it is found."""
+def _procs() -> dict:
+    """Every process: pid -> (ppid, session id)."""
     procs = {}
     for d in os.listdir("/proc"):
         if not d.isdigit():
@@ -79,20 +76,159 @@ def kill_session(sid: int):
             procs[int(d)] = (int(fields[1]), int(fields[3]))   # ppid, session id
         except (OSError, ValueError, IndexError):
             pass
-    doomed = {pid for pid, (_, s) in procs.items() if s == sid}
-    doomed.add(sid)
-    grew = True
-    while grew:
-        grew = False
-        for pid, (ppid, _) in procs.items():
-            if ppid in doomed and pid not in doomed:
-                doomed.add(pid)
-                grew = True
+    return procs
+
+
+def _gone(pid: int) -> bool:
+    """`pid` has exited: no such process, or only its zombie is left. Without
+    /proc (macOS) a zombie cannot be told from a live process, so nothing is
+    waited for there."""
+    st = Path(f"/proc/{pid}/stat")
+    if not Path("/proc/self/stat").exists():
+        return True
+    try:
+        text = st.read_text()
+    except OSError:
+        return True
+    return text[text.rindex(")") + 2:].startswith("Z")
+
+
+def _await_exit(pid: int):
+    """Block until the SIGKILLed `pid` has exited, then reap it if it is ours
+    (an orphan reparented here). The wait is on the process's exit itself, a
+    pidfd that becomes readable then; where there is none (no `os.pidfd_open`,
+    or an older kernel) /proc is polled at a 50 ms interval, and without /proc
+    (macOS) nothing is waited for. There is no deadline that calls a process
+    gone: one still present 30 s after SIGKILL (uninterruptible sleep, say) is
+    named once on stderr and then waited for."""
+    try:
+        fd = os.pidfd_open(pid)
+    except ProcessLookupError:
+        fd = -1
+        pid_gone = True
+    except (AttributeError, OSError):
+        fd = None
+        pid_gone = False
+    else:
+        pid_gone = False
+    try:
+        named = False
+        t0 = time.monotonic()
+        while not pid_gone:
+            if fd is not None:
+                pid_gone = bool(select.select([fd], [], [], 30)[0])
+            else:
+                pid_gone = _gone(pid)
+                if not pid_gone:
+                    time.sleep(0.05)
+            if not pid_gone and not named and time.monotonic() - t0 >= 30:
+                print(f"mutation engine: pid {pid} is still present 30 s after SIGKILL "
+                      "(in uninterruptible sleep?); still waiting for it to exit",
+                      file=sys.stderr, flush=True)
+                named = True
+    finally:
+        if fd is not None and fd >= 0:
+            os.close(fd)
+    try:
+        os.waitpid(pid, os.WNOHANG)
+    except ChildProcessError:
+        pass
+
+
+def become_subreaper():
+    """Make this process the reaper of every orphan below it (Linux
+    `PR_SET_CHILD_SUBREAPER`). A process whose parent exits is then reparented
+    here rather than to init, so it stays in reach of `kill_session` through
+    the parent links even after leaving the arm's tree and its session: a
+    daemon (forked twice, a session of its own, its parent gone) is the
+    case. Where the call is unavailable this does nothing, and such a daemon
+    is out of reach, as it was before."""
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.prctl(36, 1, 0, 0, 0)   # PR_SET_CHILD_SUBREAPER
+    except (OSError, AttributeError):
+        pass
+
+
+# The kill command runs under this small init: it is the child subreaper of
+# the command's tree and reaps every orphan that exits, at once, then exits
+# with the command's own status. Without it the orphans of a command that is
+# still running are reparented to the engine (a subreaper too, for the
+# daemons), which reaps nothing until the command ends: an exited orphan stays
+# a zombie, and a suite that checks its child is gone (`kill -0`) sees it
+# alive. The WebDriverIO arm's "an arm ended by its input closing leaves no
+# child running" failed only under the engine that way.
+_INIT = r"""
+import ctypes, os, signal, sys
+try:
+    ctypes.CDLL(None).prctl(36, 1, 0, 0, 0)   # PR_SET_CHILD_SUBREAPER (Linux)
+except (OSError, AttributeError):
+    pass
+pid = os.fork()
+if pid == 0:
+    os.execvp(sys.argv[1], sys.argv[1:])
+while True:
+    try:
+        w, status = os.wait()
+    except ChildProcessError:
+        sys.exit(1)
+    if w == pid:
+        code = os.waitstatus_to_exitcode(status)
+        sys.exit(code if code >= 0 else 128 - code)
+"""
+
+
+def kill_session(sid: int):
+    """SIGKILL everything the kill command started: every process in its session
+    `sid` (its process group and any that left the group, as a test that runs a
+    tool in a process group of its own does), and every descendant of it that
+    left the session too, found through the parent links.
+
+    The tree is frozen before it is killed. Each found process is stopped
+    (SIGSTOP), and the scan repeats until it finds none it has not stopped, so
+    a process that forks while the scan runs cannot leave a child behind: a
+    stopped parent forks no more, and its children are found through it. Only
+    then is everything stopped killed. On a loaded host a scan and a fork can
+    otherwise interleave, and the child of a process killed a moment later is
+    reparented away and survives.
+
+    The engine's own children count too: it runs one kill command at a time,
+    and with `become_subreaper` every orphan the command leaves, a daemon
+    included, is reparented to the engine."""
+    me = os.getpid()
+    doomed = set()
+    while True:
+        procs = _procs()
+        found = ({sid} | {pid for pid, (ppid, s) in procs.items() if s == sid or ppid == me}
+                 | doomed)
+        grew = True
+        while grew:
+            grew = False
+            for pid, (ppid, _) in procs.items():
+                if ppid in found and pid not in found:
+                    found.add(pid)
+                    grew = True
+        new = found - doomed
+        if not new:
+            break
+        for pid in new:
+            try:
+                os.kill(pid, signal.SIGSTOP)
+            except (ProcessLookupError, PermissionError):
+                pass
+        doomed |= new
     for pid in doomed:
         try:
             os.kill(pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
             pass
+    # return only once everything killed is gone, so a caller that looks next
+    # finds nothing alive (the command itself is its Popen's to wait for)
+    for pid in doomed - {sid}:
+        _await_exit(pid)
 
 
 class Interrupted(BaseException):
@@ -117,7 +253,8 @@ def run_limited(kill: list, root: Path, env: dict, limit_s: float):
     output, seconds)."""
     with tempfile.TemporaryFile() as out:
         t0 = time.time()
-        p = subprocess.Popen(kill, cwd=root, env=env, stdout=out, stderr=subprocess.STDOUT,
+        p = subprocess.Popen([sys.executable, "-c", _INIT, *kill], cwd=root, env=env,
+                             stdout=out, stderr=subprocess.STDOUT,
                              stdin=subprocess.DEVNULL, start_new_session=True)
         try:
             code = p.wait(timeout=limit_s)
@@ -138,6 +275,14 @@ def run_limited(kill: list, root: Path, env: dict, limit_s: float):
     return code, text, dt
 
 
+def arm_limit(clean_s: float) -> tuple:
+    """Each arm's limit, from the clean run's time, and whether a TIMEOUT
+    then counts as killed: only when the clean run took at most half the limit,
+    so that the limit says something about the arm and not about the host."""
+    limit_s = min(ARM_TIMEOUT_S, max(ARM_MIN_S, ARM_FACTOR * clean_s))
+    return limit_s, clean_s <= limit_s / 2
+
+
 def scrub(text: str, root: Path, build: str) -> str:
     """Evidence names paths relative to the repository: no machine's directory
     layout ends up in a committed results file."""
@@ -153,6 +298,7 @@ def sha(p: Path) -> str:
 
 
 def main(name: str, root: Path, arms: list, kill: list):
+    become_subreaper()
     here = Path(sys.argv[0]).resolve().parent
     control = here / f"{name}-mutation-control.sha256"
     results = here / f"{name}-mutation-results.txt"
@@ -221,8 +367,7 @@ def _grade(name, root, arms, kill, subjects, recorded, results, marker, only):
         sys.exit(f"the kill command does not pass on the unmutated tree "
                  f"({'timed out' if code is None else 'exit ' + str(code)}): nothing can be "
                  "graded against it\n" + "\n".join(scrub(t, root, build) for t in tail))
-    limit_s = min(ARM_TIMEOUT_S, max(ARM_MIN_S, ARM_FACTOR * clean_s))
-    timeout_counts = clean_s <= limit_s / 2
+    limit_s, timeout_counts = arm_limit(clean_s)
     lines = [f"# {name} mutation results — {time.strftime('%Y-%m-%d %H:%M:%S %z')}",
              f"# kill command: {scrub(' '.join(kill), root, build)}",
              f"# clean run {clean_s:.1f}s; each arm's limit {limit_s:.0f}s; a TIMEOUT counts as "
