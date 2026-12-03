@@ -42,7 +42,7 @@ export type ResponseHello = {
   "backend": string;
   "version"?: string;
   "platform"?: "linux" | "macos" | "windows";
-  "capabilities": Array<"input.key" | "input.chord" | "input.text" | "input.pointer.move" | "input.pointer.click" | "input.pointer.drag" | "input.wheel" | "input.hover" | "observe.text" | "observe.geometry" | "observe.style" | "observe.image" | "observe.focus" | "sync.event" | "sync.visual-settle" | "record.cast" | "record.video" | "record.still" | "record.mask" | "client.multi" | "client.reload" | "client.duplicate" | "client.isolation.separate" | "client.isolation.shared" | "act">;
+  "capabilities": Array<"input.key" | "input.chord" | "input.text" | "input.pointer.move" | "input.pointer.click" | "input.pointer.drag" | "input.wheel" | "input.hover" | "observe.text" | "observe.geometry" | "observe.style" | "observe.image" | "observe.focus" | "sync.event" | "sync.visual-settle" | "record.cast" | "record.video" | "record.still" | "record.mask" | "client.multi" | "client.reload" | "client.duplicate" | "client.isolation.separate" | "client.isolation.shared" | "act" | "observe.children">;
   "bindings"?: {
     [key: string]: unknown;
   } | null;
@@ -64,6 +64,18 @@ export type ResponseRead = {
   "values": {
     "geometry"?: Geometry;
   };
+};
+
+export type ResponseChildren = {
+  "id": number;
+  "ok": true;
+  "children": Array<{
+    "instance": string;
+    "values": {
+      [key: string]: unknown;
+    };
+  }>;
+  "truncated": boolean;
 };
 
 export type ResponseAwait = {
@@ -130,6 +142,13 @@ export type Request = {
   "properties": Array<string>;
 } | {
   "id": number;
+  "call": "children";
+  "instance": string;
+  "role": string;
+  "properties": Array<string>;
+  "limit"?: number;
+} | {
+  "id": number;
   "call": "send";
   "action": {
     [key: string]: unknown;
@@ -178,6 +197,6 @@ export type Request = {
   "call": "shutdown";
 };
 
-export type Response = ResponseError | ResponseHello | ResponseLocate | ResponseRead | ResponseAwait | ResponseResolveChord | ResponseHit | ResponseRecord | ResponseEmpty;
+export type Response = ResponseError | ResponseHello | ResponseLocate | ResponseRead | ResponseChildren | ResponseAwait | ResponseResolveChord | ResponseHit | ResponseRecord | ResponseEmpty;
 
 export type Message = Request | Response;

@@ -181,6 +181,100 @@ test("hit names the page object under a point by its semantic locator", { timeou
   }
 });
 
+test(
+  "children answers every child of a role, with its properties, from one read",
+  { timeout: 180_000 },
+  async () => {
+    const { spawn } = await import("node:child_process");
+    const { createInterface } = await import("node:readline");
+    const p = spawn(
+      "node",
+      [
+        join(root, "src/main.ts"),
+        "--binding",
+        join(root, "conformance/notes-binding.ts"),
+      ],
+      { stdio: ["pipe", "pipe", "inherit"] },
+    );
+    const lines = createInterface({ input: p.stdout! })[Symbol.asyncIterator]();
+    let id = 0;
+    async function call(req: Record<string, unknown>): Promise<any> {
+      p.stdin!.write(JSON.stringify({ ...req, id: ++id }) + "\n");
+      const next = await Promise.race([
+        lines.next(),
+        new Promise<never>((_, reject) =>
+          setTimeout(
+            () => reject(new Error(`no answer to ${req.call} within 60 s`)),
+            60_000,
+          ).unref(),
+        ),
+      ]);
+      const res = JSON.parse(String(next.value));
+      assert.equal(res.id, id);
+      assert.equal(res.ok, true, JSON.stringify(res));
+      return res;
+    }
+    try {
+      const hello = await call({ call: "hello", protocol: 1 });
+      // The runner takes the batched route only when this is declared.
+      assert.ok(hello.capabilities.includes("observe.children"));
+      await call({
+        call: "stage",
+        use: "seed-notes",
+        with: {
+          fixture: join(dvsRoot, "conformance/fixtures/three-notes.json"),
+          $base: ".",
+        },
+      });
+      await call({ call: "stage", use: "launch-app", with: { $base: "." } });
+      await call({ call: "end-stage" });
+      const list = await call({
+        call: "locate",
+        locator: { segments: [{ role: "note-list" }] },
+      });
+      const all = await call({
+        call: "children",
+        instance: list.instance,
+        role: "note",
+        properties: ["title"],
+      });
+      assert.deepEqual(all.children.map((c: any) => c.values.title).sort(), [
+        "Groceries",
+        "Recipes",
+        "Taxes",
+      ]);
+      assert.equal(all.truncated, false);
+      // Each child's instance reads like a located one.
+      const g = await call({
+        call: "read",
+        instance: all.children[1].instance,
+        properties: ["title"],
+      });
+      assert.equal(g.values.title, all.children[1].values.title);
+      const two = await call({
+        call: "children",
+        instance: list.instance,
+        role: "note",
+        properties: ["title"],
+        limit: 2,
+      });
+      assert.equal(two.children.length, 2);
+      assert.equal(two.truncated, true);
+      const none = await call({
+        call: "children",
+        instance: list.instance,
+        role: "no-such-role",
+        properties: [],
+      });
+      assert.deepEqual(none.children, []);
+      await call({ call: "shutdown" });
+    } finally {
+      p.kill();
+      p.stdout!.destroy();
+    }
+  },
+);
+
 test("settled waits for the last of several redraw bursts", { timeout: 300_000 }, () => {
   const slowArm = `cmd:node ${join(root, "src/main.ts")} --binding ${join(root, "tests/support/slow-binding.ts")}`;
   for (let i = 0; i < 3; i++) {

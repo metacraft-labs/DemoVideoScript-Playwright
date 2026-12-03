@@ -17,7 +17,12 @@ import { BackendError, hit, readNode, SurfaceIndex } from "./surface.ts";
 import type { SurfaceNode } from "./surface.ts";
 import type { Locator } from "./protocol.ts";
 
-export type Defect = "none" | "stale-read" | "off-by-one" | "early-sync" | "read-side-effect";
+export type Defect =
+  | "none"
+  | "stale-read"
+  | "off-by-one"
+  | "early-sync"
+  | "read-side-effect";
 
 export interface ArmContext {
   browser: Browser | undefined;
@@ -44,17 +49,33 @@ export interface ArmContext {
    */
   readonly recordsPages: boolean;
   /** Opens the application's page, in a new browser context. */
-  open(url: string, init?: { script?: string | ((arg: any) => void); arg?: unknown; width?: number; height?: number }): Promise<Page>;
+  open(
+    url: string,
+    init?: {
+      script?: string | ((arg: any) => void);
+      arg?: unknown;
+      width?: number;
+      height?: number;
+    },
+  ): Promise<Page>;
 }
 
 export interface Binding {
   name: string;
   roles: Record<string, { affordances: string[]; properties: string[] }>;
-  stage(ctx: ArmContext, use: string, args: Record<string, unknown>): Promise<void>;
+  stage(
+    ctx: ArmContext,
+    use: string,
+    args: Record<string, unknown>,
+  ): Promise<void>;
   surface(ctx: ArmContext): Promise<SurfaceNode>;
   condition(ctx: ArmContext, name: string): Promise<boolean | undefined>;
   resolveChord(ctx: ArmContext, operation: string): Promise<string | null>;
-  anchor?(ctx: ArmContext, n: SurfaceNode, anchor: string): Promise<{ x: number; y: number } | undefined>;
+  anchor?(
+    ctx: ArmContext,
+    n: SurfaceNode,
+    anchor: string,
+  ): Promise<{ x: number; y: number } | undefined>;
   /** One cell or pixel, in the page's units: what the off-by-one arm moves by. */
   unit?: number;
   /**
@@ -73,14 +94,22 @@ export interface Binding {
    * (nothing shared, as a second browser), in the same context for `shared`
    * (as a second tab).
    */
-  openClient?(ctx: ArmContext, kind: string, isolation: "separate" | "shared"): Promise<Page>;
+  openClient?(
+    ctx: ArmContext,
+    kind: string,
+    isolation: "separate" | "shared",
+  ): Promise<Page>;
   /**
    * An `act` step (DemoVideoScript-pm Proposal-Outside-Actions.md): a change
    * outside the application, by the pack's action name and its arguments —
    * another program writing a file, a second process of the product. Never
    * the application's own state. Without it the arm does not offer `act`.
    */
-  act?(ctx: ArmContext, use: string, args: Record<string, unknown>): Promise<void>;
+  act?(
+    ctx: ArmContext,
+    use: string,
+    args: Record<string, unknown>,
+  ): Promise<void>;
 }
 
 /** One client of the application: a page, and the context it lives in. */
@@ -92,19 +121,51 @@ interface Client {
 }
 
 const CAPABILITIES = [
-  "input.key", "input.chord", "input.text", "input.pointer.move", "input.pointer.click",
-  "input.pointer.drag", "input.wheel", "input.hover",
-  "observe.text", "observe.geometry", "observe.focus", "sync.event", "sync.visual-settle",
-  "record.video", "record.still",
-  "client.multi", "client.reload", "client.duplicate",
-  "client.isolation.separate", "client.isolation.shared",
+  "input.key",
+  "input.chord",
+  "input.text",
+  "input.pointer.move",
+  "input.pointer.click",
+  "input.pointer.drag",
+  "input.wheel",
+  "input.hover",
+  "observe.text",
+  "observe.geometry",
+  "observe.focus",
+  "observe.children",
+  "sync.event",
+  "sync.visual-settle",
+  "record.video",
+  "record.still",
+  "client.multi",
+  "client.reload",
+  "client.duplicate",
+  "client.isolation.separate",
+  "client.isolation.shared",
 ];
 
 const KEYS: Record<string, string> = {
-  Enter: "Enter", Esc: "Escape", Tab: "Tab", Backspace: "Backspace", Delete: "Delete",
-  Insert: "Insert", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown",
-  Up: "ArrowUp", Down: "ArrowDown", Left: "ArrowLeft", Right: "ArrowRight", Space: " ",
-  Plus: "+", Menu: "ContextMenu", Ctrl: "Control", Shift: "Shift", Alt: "Alt", Meta: "Meta",
+  Enter: "Enter",
+  Esc: "Escape",
+  Tab: "Tab",
+  Backspace: "Backspace",
+  Delete: "Delete",
+  Insert: "Insert",
+  Home: "Home",
+  End: "End",
+  PageUp: "PageUp",
+  PageDown: "PageDown",
+  Up: "ArrowUp",
+  Down: "ArrowDown",
+  Left: "ArrowLeft",
+  Right: "ArrowRight",
+  Space: " ",
+  Plus: "+",
+  Menu: "ContextMenu",
+  Ctrl: "Control",
+  Shift: "Shift",
+  Alt: "Alt",
+  Meta: "Meta",
 };
 
 function pwKey(key: string): string {
@@ -115,7 +176,9 @@ function pwKey(key: string): string {
 
 function pwChord(chord: string): string {
   const parts = chord.split("+");
-  return parts.map((p, i) => (i < parts.length - 1 ? KEYS[p] ?? p : pwKey(p))).join("+");
+  return parts
+    .map((p, i) => (i < parts.length - 1 ? (KEYS[p] ?? p) : pwKey(p)))
+    .join("+");
 }
 
 // Opening (the stage's first page as well as a client's), duplicating or
@@ -129,7 +192,8 @@ const OPEN_WAIT = { waitUntil: "load" as const, timeout: 600_000 };
 /** A settled wait that saw the surface change this recently reports progress. */
 const PROGRESS_WINDOW_MS = 1000;
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
+const sleep = (ms: number) =>
+  new Promise((r) => setTimeout(r, Math.max(0, ms)));
 
 function parseDuration(s: string): number {
   if (s.endsWith("ms")) return parseFloat(s);
@@ -157,21 +221,30 @@ export class Arm {
     this.chromium = chromium;
     const self = this;
     this.ctx = {
-      browser: undefined, context: undefined, page: undefined, base: ".", state: {},
+      browser: undefined,
+      context: undefined,
+      page: undefined,
+      base: ".",
+      state: {},
       videoDir: "",
       videoStartedAt: 0,
-      get recordsPages() { return screencasts(self.ctx.browser); },
+      get recordsPages() {
+        return screencasts(self.ctx.browser);
+      },
       async open(url, init) {
         self.ctx.browser ??= await self.chromium.launch();
         const width = init?.width ?? 1024;
         const height = init?.height ?? 600;
         self.ctx.context = await self.ctx.browser!.newContext({
-          viewport: { width, height }, ...self.videoOption(self.ctx.browser!, { width, height }) });
+          viewport: { width, height },
+          ...self.videoOption(self.ctx.browser!, { width, height }),
+        });
         const page = await self.ctx.context.newPage();
         self.openedAt.set(page, Date.now());
         // on the context, so every page of the application gets it: a second
         // tab (a shared client, a duplicated one) as well as the first
-        if (init?.script) await self.ctx.context.addInitScript(init.script as any, init.arg);
+        if (init?.script)
+          await self.ctx.context.addInitScript(init.script as any, init.arg);
         await page.goto(url, OPEN_WAIT);
         self.ctx.page = page;
         return page;
@@ -180,7 +253,11 @@ export class Arm {
   }
 
   private page(): Page {
-    if (!this.ctx.page) throw new BackendError("internal", "the application is not open (no stage opened it)");
+    if (!this.ctx.page)
+      throw new BackendError(
+        "internal",
+        "the application is not open (no stage opened it)",
+      );
     return this.ctx.page;
   }
 
@@ -190,16 +267,26 @@ export class Arm {
     return this.tree;
   }
 
-  private async point(id: string, anchor?: string): Promise<{ x: number; y: number }> {
+  private async point(
+    id: string,
+    anchor?: string,
+  ): Promise<{ x: number; y: number }> {
     const root = await this.refresh();
     const n = this.idx.lookup(root, id);
     let p = { x: n.x + n.w / 2, y: n.y + n.h / 2 };
     if (anchor && anchor !== "center") {
-      const a = this.binding.anchor ? await this.binding.anchor(this.ctx, n, anchor) : undefined;
-      if (!a) throw new BackendError("unsupported", `no anchor '${anchor}' on ${n.role}`);
+      const a = this.binding.anchor
+        ? await this.binding.anchor(this.ctx, n, anchor)
+        : undefined;
+      if (!a)
+        throw new BackendError(
+          "unsupported",
+          `no anchor '${anchor}' on ${n.role}`,
+        );
       p = a;
     }
-    if (this.defect === "off-by-one") p = { x: p.x, y: p.y + (this.binding.unit ?? 1) };
+    if (this.defect === "off-by-one")
+      p = { x: p.x, y: p.y + (this.binding.unit ?? 1) };
     return p;
   }
 
@@ -207,7 +294,10 @@ export class Arm {
     return [...new Set([...this.held, ...extra])].map((m) => KEYS[m] ?? m);
   }
 
-  private async withModifiers<T>(mods: string[], f: () => Promise<T>): Promise<T> {
+  private async withModifiers<T>(
+    mods: string[],
+    f: () => Promise<T>,
+  ): Promise<T> {
     const kb = this.page().keyboard;
     const added = mods.filter((m) => !this.held.has(m));
     for (const m of added) await kb.down(KEYS[m] ?? m);
@@ -218,7 +308,10 @@ export class Arm {
     }
   }
 
-  private async followPath(path: Array<[number, number, number]> | undefined, steps = 1): Promise<void> {
+  private async followPath(
+    path: Array<[number, number, number]> | undefined,
+    steps = 1,
+  ): Promise<void> {
     if (!path) return;
     const mouse = this.page().mouse;
     let last = 0;
@@ -240,14 +333,20 @@ export class Arm {
     this.before = await this.refresh();
     const targets = action.targets ?? {};
     const timing = action.timing ?? {};
-    if (action.ext) throw new BackendError("unsupported", `no extension step '${action.ext}'`);
+    if (action.ext)
+      throw new BackendError(
+        "unsupported",
+        `no extension step '${action.ext}'`,
+      );
     if (action.key !== undefined) {
       const key = typeof action.key === "string" ? action.key : action.key.key;
       await kb.press([...this.modifiers(), pwKey(key)].join("+"));
     } else if (action.chord !== undefined) {
-      for (const c of String(action.chord).split(" ")) await kb.press(pwChord(c));
+      for (const c of String(action.chord).split(" "))
+        await kb.press(pwChord(c));
     } else if (action.type !== undefined) {
-      const text: string = typeof action.type === "string" ? action.type : action.type.text;
+      const text: string =
+        typeof action.type === "string" ? action.type : action.type.text;
       const delays: number[] = timing.keyDelaysMs ?? [];
       let k = 0;
       for (const ch of text) {
@@ -283,13 +382,23 @@ export class Arm {
       await this.followPath(timing.path);
       const p = await this.point(targets.target, v.anchor);
       await this.withModifiers(v.modifiers ?? [], () =>
-        mouse.click(p.x, p.y, { button: v.button ?? "left", clickCount: v.count ?? 1 }));
+        mouse.click(p.x, p.y, {
+          button: v.button ?? "left",
+          clickCount: v.count ?? 1,
+        }),
+      );
     } else if (action.drag !== undefined) {
       const v = action.drag;
-      const from = await this.point(targets.from, typeof v.from === "object" ? v.from.anchor : undefined);
+      const from = await this.point(
+        targets.from,
+        typeof v.from === "object" ? v.from.anchor : undefined,
+      );
       const via: Array<{ x: number; y: number }> = [];
       for (const id of targets.via ?? []) via.push(await this.point(id));
-      const to = await this.point(targets.to, typeof v.to === "object" ? v.to.anchor : undefined);
+      const to = await this.point(
+        targets.to,
+        typeof v.to === "object" ? v.to.anchor : undefined,
+      );
       const button = v.button ?? "left";
       await this.withModifiers(v.modifiers ?? [], async () => {
         await this.followPath(timing.approach);
@@ -305,11 +414,18 @@ export class Arm {
       const p = await this.point(targets.target, v.anchor);
       await mouse.move(p.x, p.y);
       const unit = 100;
-      const [dx, dy] = { up: [0, -unit], down: [0, unit], left: [-unit, 0], right: [unit, 0] }[
-        v.direction as "up" | "down" | "left" | "right"];
+      const [dx, dy] = {
+        up: [0, -unit],
+        down: [0, unit],
+        left: [-unit, 0],
+        right: [unit, 0],
+      }[v.direction as "up" | "down" | "left" | "right"];
       for (let k = 0; k < (v.amount ?? 1); k++) await mouse.wheel(dx, dy);
     } else {
-      throw new BackendError("protocol", `send: no input action in ${JSON.stringify(action)}`);
+      throw new BackendError(
+        "protocol",
+        `send: no input action in ${JSON.stringify(action)}`,
+      );
     }
     this.idx.clear();
   }
@@ -347,20 +463,35 @@ export class Arm {
    * loaded host takes longer than one settle timeout).
    */
   private stillChanging(): boolean {
-    return this.lastChange > 0 && Date.now() - this.lastChange < PROGRESS_WINDOW_MS;
+    return (
+      this.lastChange > 0 && Date.now() - this.lastChange < PROGRESS_WINDOW_MS
+    );
   }
 
   async handle(req: any): Promise<Record<string, unknown>> {
     switch (req.call) {
       case "hello":
         return {
-          backend: "playwright", version: "1", platform: process.platform === "darwin" ? "macos" :
-            process.platform === "win32" ? "windows" : "linux",
-          capabilities: this.binding.act ? [...CAPABILITIES, "act"] : CAPABILITIES,
-          bindings: this.binding.roles, units: "px",
+          backend: "playwright",
+          version: "1",
+          platform:
+            process.platform === "darwin"
+              ? "macos"
+              : process.platform === "win32"
+                ? "windows"
+                : "linux",
+          capabilities: this.binding.act
+            ? [...CAPABILITIES, "act"]
+            : CAPABILITIES,
+          bindings: this.binding.roles,
+          units: "px",
         };
       case "stage":
-        if (this.stageClosed) throw new BackendError("stage-closed", `the stage has ended; '${req.use}' cannot run now`);
+        if (this.stageClosed)
+          throw new BackendError(
+            "stage-closed",
+            `the stage has ended; '${req.use}' cannot run now`,
+          );
         this.ctx.base = req.with?.$base ?? ".";
         try {
           await this.binding.stage(this.ctx, req.use, req.with ?? {});
@@ -373,19 +504,42 @@ export class Arm {
         this.stageClosed = true;
         return {};
       case "resolve-chord":
-        return { chord: await this.binding.resolveChord(this.ctx, req.operation) };
+        return {
+          chord: await this.binding.resolveChord(this.ctx, req.operation),
+        };
       case "locate": {
         const root = await this.refresh();
         return this.idx.locate(root, req.locator as Locator);
       }
       case "read": {
-        const root = this.defect === "stale-read" && this.before ? this.before : await this.refresh();
+        const root =
+          this.defect === "stale-read" && this.before
+            ? this.before
+            : await this.refresh();
         const n = this.idx.lookup(root, req.instance);
         const values = readNode(n, req.properties);
         if (this.defect === "read-side-effect" && n.role !== root.role) {
-          await this.withModifiers(["Ctrl"], () => this.page().mouse.click(n.x + 2, n.y + n.h / 2));
+          await this.withModifiers(["Ctrl"], () =>
+            this.page().mouse.click(n.x + 2, n.y + n.h / 2),
+          );
         }
         return { values };
+      }
+      case "children": {
+        // Every child of one role, with the properties asked for, from ONE
+        // surface read. Without it the runner locates and reads each child
+        // separately, two surface reads per child: a predicate over a strip
+        // of 14 controls cost ~28 reads, ~9 s on a loaded machine, and a 1 s
+        // wait over it could not hold.
+        const root = await this.refresh();
+        const parent = this.idx.lookup(root, req.instance);
+        const all = parent.children.filter((c) => c.role === req.role);
+        const limit = req.limit && req.limit > 0 ? req.limit : all.length;
+        const kids = all.slice(0, limit).map((c) => ({
+          instance: this.idx.register(root, c),
+          values: req.properties.length > 0 ? readNode(c, req.properties) : {},
+        }));
+        return { children: kids, truncated: all.length > limit };
       }
       case "send":
         await this.send(req.action);
@@ -405,7 +559,10 @@ export class Arm {
         for (;;) {
           const met = await this.binding.condition(this.ctx, req.condition);
           if (met === undefined) {
-            throw new BackendError("unsupported", `the ${this.binding.name} binding cannot detect '${req.condition}'`);
+            throw new BackendError(
+              "unsupported",
+              `the ${this.binding.name} binding cannot detect '${req.condition}'`,
+            );
           }
           if (met) return { met: true };
           if (Date.now() > deadline) return { met: false };
@@ -420,12 +577,19 @@ export class Arm {
         await this.client(req);
         return {};
       case "act":
-        if (!this.binding.act) throw new BackendError("unsupported", "this binding makes no changes outside the application");
+        if (!this.binding.act)
+          throw new BackendError(
+            "unsupported",
+            "this binding makes no changes outside the application",
+          );
         try {
           await this.binding.act(this.ctx, req.use, req.with ?? {});
         } catch (e: any) {
           if (e instanceof BackendError) throw e;
-          throw new BackendError("refused", `act ${req.use}: ${e?.message ?? e}`);
+          throw new BackendError(
+            "refused",
+            `act ${req.use}: ${e?.message ?? e}`,
+          );
         }
         return {};
       case "shutdown":
@@ -450,7 +614,11 @@ export class Arm {
     switch (req.op) {
       case "adopt":
         this.stageContext = this.ctx.context;
-        this.clients.set(name, { page: this.page(), context: this.ctx.context, ownContext: false });
+        this.clients.set(name, {
+          page: this.page(),
+          context: this.ctx.context,
+          ownContext: false,
+        });
         await this.recordPage(this.page());
         return;
       case "open": {
@@ -462,12 +630,22 @@ export class Arm {
         } else {
           const url = this.page().url();
           if (isolation === "shared") {
-            if (!this.ctx.context) throw new BackendError("unsupported", "no context to open a tab in");
+            if (!this.ctx.context)
+              throw new BackendError(
+                "unsupported",
+                "no context to open a tab in",
+              );
             page = await this.ctx.context.newPage();
           } else {
             this.ctx.browser ??= await this.chromium.launch();
-            const vp = this.page().viewportSize() ?? { width: 1024, height: 600 };
-            const context = await this.ctx.browser!.newContext({ viewport: vp, ...this.videoOption(this.ctx.browser!, vp) });
+            const vp = this.page().viewportSize() ?? {
+              width: 1024,
+              height: 600,
+            };
+            const context = await this.ctx.browser!.newContext({
+              viewport: vp,
+              ...this.videoOption(this.ctx.browser!, vp),
+            });
             page = await context.newPage();
             this.openedAt.set(page, Date.now());
             ownContext = true;
@@ -495,11 +673,16 @@ export class Arm {
         await page.addInitScript((seed: Record<string, string>) => {
           // only into the tab's first document: its own reloads keep its own
           if (sessionStorage.length === 0) {
-            for (const [k, v] of Object.entries(seed)) sessionStorage.setItem(k, v);
+            for (const [k, v] of Object.entries(seed))
+              sessionStorage.setItem(k, v);
           }
         }, storage);
         await page.goto(from.page.url(), OPEN_WAIT);
-        this.clients.set(name, { page, context: page.context(), ownContext: false });
+        this.clients.set(name, {
+          page,
+          context: page.context(),
+          ownContext: false,
+        });
         await this.recordPage(page);
         return;
       }
@@ -548,10 +731,17 @@ export class Arm {
    * The context option that records a page with Playwright's video, on a
    * browser the arm cannot screencast (src/recorder.ts); none on one it can.
    */
-  private videoOption(browser: Browser, size: { width: number; height: number }):
-      { recordVideo?: { dir: string; size: { width: number; height: number } } } {
+  private videoOption(
+    browser: Browser,
+    size: { width: number; height: number },
+  ): {
+    recordVideo?: { dir: string; size: { width: number; height: number } };
+  } {
     if (screencasts(browser)) return {};
-    this.ctx.videoDir ||= join(process.env.TMPDIR ?? "/tmp", `dvs-pw-video-${process.pid}-${Date.now()}`);
+    this.ctx.videoDir ||= join(
+      process.env.TMPDIR ?? "/tmp",
+      `dvs-pw-video-${process.pid}-${Date.now()}`,
+    );
     return { recordVideo: { dir: this.ctx.videoDir, size } };
   }
 
@@ -559,13 +749,27 @@ export class Arm {
   private async recordPage(page: Page): Promise<void> {
     const rec = this.recording;
     if (!rec || this.recorders.has(page)) return;
-    const file = join(rec.dir, `recording-${this.recorders.size + this.closedVideos.length}.mkv`);
-    const recorder = await PageRecorder.start(page, file, undefined, this.openedAt.get(page));
-    if (recorder.capture === "playwright-recordVideo" && !this.saidPlaywrightVideo) {
+    const file = join(
+      rec.dir,
+      `recording-${this.recorders.size + this.closedVideos.length}.mkv`,
+    );
+    const recorder = await PageRecorder.start(
+      page,
+      file,
+      undefined,
+      this.openedAt.get(page),
+    );
+    if (
+      recorder.capture === "playwright-recordVideo" &&
+      !this.saidPlaywrightVideo
+    ) {
       this.saidPlaywrightVideo = true;
-      const engine = page.context().browser()?.browserType().name() ?? "this browser";
-      process.stderr.write(`dvs-playwright: ${engine} has no DevTools protocol to screencast; its pages are ` +
-        `recorded with Playwright's video (lossy VP8, on the compositor's clock), named in each timing file\n`);
+      const engine =
+        page.context().browser()?.browserType().name() ?? "this browser";
+      process.stderr.write(
+        `dvs-playwright: ${engine} has no DevTools protocol to screencast; its pages are ` +
+          `recorded with Playwright's video (lossy VP8, on the compositor's clock), named in each timing file\n`,
+      );
     }
     this.recorders.set(page, recorder);
   }
@@ -574,22 +778,35 @@ export class Arm {
    * Finishes a recording as `<base>.mkv`, with its timing file
    * `<base>.video.json`, which names how the page was captured.
    */
-  private async finish(rec: { dir: string; startedAt: number }, recorder: PageRecorder, base: string,
-                       extra: Record<string, unknown> = {}): Promise<string> {
+  private async finish(
+    rec: { dir: string; startedAt: number },
+    recorder: PageRecorder,
+    base: string,
+    extra: Record<string, unknown> = {},
+  ): Promise<string> {
     const out = join(rec.dir, `${base}.mkv`);
     await recorder.finalize(out);
     // `leadMs` is how far into the video the recording began, so a step's
     // offset in the video is leadMs + (its startMs - recordingStartMs); a
     // client opened after the recording began has a negative one
-    writeFileSync(join(rec.dir, `${base}.video.json`),
-      JSON.stringify({ ...extra, capture: recorder.capture,
-                       videoStartedAt: recorder.startedAt, recordingStartedAt: rec.startedAt,
-                       leadMs: rec.startedAt - recorder.startedAt }) + "\n");
+    writeFileSync(
+      join(rec.dir, `${base}.video.json`),
+      JSON.stringify({
+        ...extra,
+        capture: recorder.capture,
+        videoStartedAt: recorder.startedAt,
+        recordingStartedAt: rec.startedAt,
+        leadMs: rec.startedAt - recorder.startedAt,
+      }) + "\n",
+    );
     return out;
   }
 
   /** Each client's video, as session.<client>.mkv with its own timing file. */
-  private async clientVideos(rec: { dir: string; startedAt: number }): Promise<string[]> {
+  private async clientVideos(rec: {
+    dir: string;
+    startedAt: number;
+  }): Promise<string[]> {
     const all = [...this.clients.entries()];
     const files: string[] = [];
     const done: Array<{ name: string; recorder: PageRecorder }> = [];
@@ -607,7 +824,9 @@ export class Arm {
     }
     await this.closeApplication();
     for (const { name, recorder } of [...done, ...this.closedVideos]) {
-      files.push(await this.finish(rec, recorder, `session.${name}`, { client: name }));
+      files.push(
+        await this.finish(rec, recorder, `session.${name}`, { client: name }),
+      );
     }
     this.closedVideos = [];
     return files;
@@ -619,7 +838,9 @@ export class Arm {
         this.recording = { dir: req.dir, startedAt: Date.now() };
         mkdirSync(req.dir, { recursive: true });
         // the application's pages open now: the stage's, and any client's
-        const pages = new Set<Page>([...this.clients.values()].map((c) => c.page));
+        const pages = new Set<Page>(
+          [...this.clients.values()].map((c) => c.page),
+        );
         if (this.ctx.page) pages.add(this.ctx.page);
         for (const page of pages) await this.recordPage(page);
         return { files: [] };
@@ -638,13 +859,20 @@ export class Arm {
         if (rec && this.clients.size > 0) {
           // more than one client: one video per client, the stage's own too.
           // The stage's application is the page the binding's close closes.
-          const adopted = [...this.clients.values()].find((c) => !c.ownContext && c.context === this.stageContext);
-          if (adopted) { this.ctx.page = adopted.page; this.ctx.context = adopted.context; }
+          const adopted = [...this.clients.values()].find(
+            (c) => !c.ownContext && c.context === this.stageContext,
+          );
+          if (adopted) {
+            this.ctx.page = adopted.page;
+            this.ctx.context = adopted.context;
+          }
           const files = await this.clientVideos(rec);
           this.ctx.page = undefined;
           return { files };
         }
-        const recorder = this.ctx.page ? this.recorders.get(this.ctx.page) : undefined;
+        const recorder = this.ctx.page
+          ? this.recorders.get(this.ctx.page)
+          : undefined;
         if (recorder) {
           this.recorders.delete(this.ctx.page!);
           await recorder.stop();
