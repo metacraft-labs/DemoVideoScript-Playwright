@@ -133,6 +133,7 @@ const CAPABILITIES = [
   "observe.geometry",
   "observe.focus",
   "observe.children",
+  "observe.children.by-locator",
   "sync.event",
   "sync.visual-settle",
   "record.video",
@@ -531,15 +532,27 @@ export class Arm {
         // separately, two surface reads per child: a predicate over a strip
         // of 14 controls cost ~28 reads, ~9 s on a loaded machine, and a 1 s
         // wait over it could not hold.
+        // With a locator (observe.children.by-locator) the parent is resolved
+        // from the same read, so the whole predicate is one read.
         const root = await this.refresh();
-        const parent = this.idx.lookup(root, req.instance);
+        let parent: SurfaceNode;
+        let at: Record<string, unknown> = {};
+        if (req.locator !== undefined) {
+          const lr = this.idx.locate(root, req.locator as Locator);
+          if (lr.outcome !== "one")
+            return { ...lr, children: [], truncated: false };
+          parent = this.idx.lookup(root, lr.instance!);
+          at = lr;
+        } else {
+          parent = this.idx.lookup(root, req.instance!);
+        }
         const all = parent.children.filter((c) => c.role === req.role);
         const limit = req.limit && req.limit > 0 ? req.limit : all.length;
         const kids = all.slice(0, limit).map((c) => ({
           instance: this.idx.register(root, c),
           values: req.properties.length > 0 ? readNode(c, req.properties) : {},
         }));
-        return { children: kids, truncated: all.length > limit };
+        return { ...at, children: kids, truncated: all.length > limit };
       }
       case "send":
         await this.send(req.action);
