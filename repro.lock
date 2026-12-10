@@ -6,4 +6,9 @@ optimal = false
 inputs_digest = "fnv1a64:3dd7202d78437cdc"
 variants = []
 packages = [{ name = "DemoVideoScript", version = "1.0.0", source = "DemoVideoScript", selection = "selected" }, { name = "demo_video_script", version = "0.1.0", source = "demo_video_script", selection = "selected" }, { name = "demo_video_script_playwright", version = "0.1.0", source = "demo_video_script_playwright", selection = "selected" }, { name = "nim", version = "2.0.0", source = "nim", selection = "selected" }]
-deps = [{ name = "DemoVideoScript", coord_kind = "vcs", url = "https://github.com/metacraft-labs/DemoVideoScript", revision = "da3faf0e489cfaef26c0060dd2ba3082a69523c8", integrity = "git-sha1:da3faf0e489cfaef26c0060dd2ba3082a69523c8", version = "", visibility = "public", participation = "", depends = "", tags = "" }, { name = "DemoVideoScript-Playwright", self = "true", coord_kind = "vcs", url = "https://github.com/metacraft-labs/DemoVideoScript-Playwright", revision = "95c68f8efcd44fcca883d7432eff6034830dc390", integrity = "git-sha1:95c68f8efcd44fcca883d7432eff6034830dc390", version = "", visibility = "public", participation = "", depends = "DemoVideoScript", tags = "" }]
+deps = [
+  { name = "DemoVideoScript-Playwright", self = "true", coord_kind = "vcs", url = "https://github.com/metacraft-labs/DemoVideoScript-Playwright", revision = "95c68f8efcd44fcca883d7432eff6034830dc390", integrity = "git-sha1:95c68f8efcd44fcca883d7432eff6034830dc390", version = "", visibility = "public", participation = "", depends = "DemoVideoScript", tags = "" },
+  # The entry above is this repository itself; its revision changes on every landing,
+  # so it is kept apart from the pins below and a merge that moves one of them never touches it.
+  { name = "DemoVideoScript", coord_kind = "vcs", url = "https://github.com/metacraft-labs/DemoVideoScript", revision = "febe30fd571a600268e4710624ee51911d50e785", integrity = "git-sha1:febe30fd571a600268e4710624ee51911d50e785", version = "", visibility = "public", participation = "", depends = "", tags = "" }
+]
