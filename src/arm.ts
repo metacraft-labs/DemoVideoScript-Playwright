@@ -10,7 +10,7 @@
 // enforces that on the send path); stages and reads may inject scripts, reads
 // may not change the application (the runner probes for it).
 import type { Browser, BrowserContext, Page } from "playwright-core";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { PageRecorder } from "./recorder.ts";
 import { BackendError, hit, readNode, SurfaceIndex } from "./surface.ts";
@@ -110,6 +110,73 @@ export interface Binding {
     use: string,
     args: Record<string, unknown>,
   ): Promise<void>;
+  /**
+   * Files that explain a failure (DemoVideoScript-Format §8.3): called only
+   * for the runner's failure still (a `record still` whose path is under
+   * `failure/`), after the screenshot is written. It returns text files by
+   * name. The arm writes them into that `failure/` directory; it drops a name
+   * that is not one plain path segment, and cuts what is written at
+   * FAILURE_SNAPSHOT_MAX_BYTES in all. A read binding: it may read the page,
+   * never change it. A hook that throws, or takes longer than
+   * FAILURE_SNAPSHOT_TIMEOUT_MS, costs the failure only these files.
+   */
+  failureSnapshot?(ctx: ArmContext): Promise<Record<string, string>>;
+}
+
+/** What one failureSnapshot call may write in all (§8.3). */
+export const FAILURE_SNAPSHOT_MAX_BYTES = 1024 * 1024;
+/** How long the arm waits for a failureSnapshot call (§8.3). */
+export const FAILURE_SNAPSHOT_TIMEOUT_MS = 10_000;
+
+/** A failureSnapshot file name the arm writes: one plain path segment. */
+export function safeFailureFileName(name: string): boolean {
+  return (
+    name.length > 0 &&
+    name.length <= 128 &&
+    name !== "." &&
+    name !== ".." &&
+    !name.includes("/") &&
+    !name.includes("\\") &&
+    !name.includes("\0")
+  );
+}
+
+/**
+ * Writes a failureSnapshot's files into `dir` within the byte budget, and
+ * returns the paths written. A file past the budget is cut and says so at its
+ * end; files after the budget is spent are not written. Names that are not
+ * one plain segment, and names of files already there, are dropped.
+ */
+export function writeFailureSnapshot(
+  dir: string,
+  files: Record<string, string>,
+  maxBytes = FAILURE_SNAPSHOT_MAX_BYTES,
+): string[] {
+  const written: string[] = [];
+  let left = maxBytes;
+  for (const [name, content] of Object.entries(files)) {
+    if (!safeFailureFileName(name) || typeof content !== "string") continue;
+    if (left <= 0) break;
+    let bytes = Buffer.from(content, "utf8");
+    if (bytes.length > left) {
+      const note = Buffer.from(
+        `\n[truncated by the arm: ${bytes.length} bytes, ${maxBytes} bytes per failure]\n`,
+        "utf8",
+      );
+      bytes = Buffer.concat([
+        bytes.subarray(0, Math.max(0, left - note.length)),
+        note,
+      ]);
+    }
+    const path = join(dir, name);
+    // the runner's own failure files (the screenshot, the observation, the
+    // backend log) are never replaced
+    if (existsSync(path)) continue;
+    writeFileSync(path, bytes);
+    written.push(path);
+    left -= bytes.length;
+  }
+  return written;
 }
 
 /** One client of the application: a page, and the context it lives in. */
@@ -864,7 +931,25 @@ export class Arm {
         const path = join(req.dir ?? ".", `${req.path ?? "still"}.png`);
         mkdirSync(dirname(path), { recursive: true });
         await this.page().screenshot({ path });
-        return { files: [path] };
+        const files = [path];
+        // The runner's failure still (§8.3): the binding may add what the
+        // screenshot cannot show. Its failure costs only its own files.
+        if (
+          (req.path ?? "").startsWith("failure/") &&
+          this.binding.failureSnapshot
+        ) {
+          try {
+            const extra = await withTimeout(
+              this.binding.failureSnapshot(this.ctx),
+              FAILURE_SNAPSHOT_TIMEOUT_MS,
+            );
+            if (extra)
+              files.push(...writeFailureSnapshot(dirname(path), extra));
+          } catch {
+            // the screenshot is written; the step's failure stays its own
+          }
+        }
+        return { files };
       }
       case "stop": {
         const rec = this.recording;
@@ -929,4 +1014,13 @@ export class Arm {
  */
 function screencasts(browser: Browser | undefined): boolean {
   return !browser || browser.browserType().name() === "chromium";
+}
+
+/** `p`, or undefined once `ms` have passed without it settling. */
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms);
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
 }

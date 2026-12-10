@@ -274,6 +274,146 @@ test(
   },
 );
 
+// §8.3: the runner's failure still also writes what the binding's
+// failureSnapshot hook returns, beside the screenshot, within the arm's rules:
+// one plain name, never a runner file, at most 1 MiB in all. The hook runs on
+// the failure path only, and a hook that throws or hangs costs nothing but its
+// own files.
+const snapshotArm = `cmd:node ${join(root, "src/main.ts")} --binding ${join(root, "tests/support/failure-snapshot-binding.ts")}`;
+
+function failingRunWithSnapshot(mode: string) {
+  const build = mkdtempSync(join(tmpdir(), "dvs-pw-snap-"));
+  const calls = join(build, "calls.txt");
+  const r = spawnSync(
+    dvs,
+    [
+      "run",
+      join(root, "tests/scenarios/broken-expectation.yaml"),
+      "--pack",
+      pack,
+      "--backend",
+      snapshotArm,
+    ],
+    {
+      encoding: "utf8",
+      timeout: 600_000,
+      env: {
+        ...process.env,
+        BUILD_DIR: build,
+        FAILURE_SNAPSHOT_MODE: mode,
+        FAILURE_SNAPSHOT_CALLS: calls,
+      },
+    },
+  );
+  const group = join(
+    build,
+    "scenario-runs",
+    "playwright-broken-expectation",
+    "playwright",
+  );
+  const dir = join(group, readdirSync(group)[0]);
+  return { build, calls, r, dir, failure: join(dir, "failure") };
+}
+
+test(
+  "a failure's recording holds the binding's failureSnapshot files, within the arm's rules",
+  { timeout: 600_000 },
+  () => {
+    const { build, calls, r, dir, failure } = failingRunWithSnapshot("files");
+    try {
+      assert.equal(r.status, 1, r.stdout + r.stderr);
+      assert.equal(readFileSync(calls, "utf8"), "called\n");
+      const page = JSON.parse(readFileSync(join(failure, "page.json"), "utf8"));
+      assert.equal(typeof page.title, "string");
+      assert.ok(page.notesShown >= 0);
+      // a name that is not one plain segment is dropped, wherever it points
+      assert.ok(!existsSync(join(dir, "escape.txt")));
+      assert.ok(!readdirSync(failure).some((f) => f.includes("escape")));
+      // the runner's screenshot is never replaced
+      assert.deepEqual(
+        [...readFileSync(join(failure, "surface.png")).subarray(0, 4)],
+        [0x89, 0x50, 0x4e, 0x47],
+      );
+      // one call writes at most 1 MiB in all, and a cut file says so
+      const big = readFileSync(join(failure, "big.txt"), "utf8");
+      assert.ok(statSync(join(failure, "big.txt")).size <= 1024 * 1024);
+      assert.match(
+        big,
+        /\[truncated by the arm: 2097152 bytes, 1048576 bytes per failure\]\n$/,
+      );
+      assert.ok(!existsSync(join(failure, "after-the-budget.txt")));
+      // and the failure is still the step's own
+      const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+      assert.equal(m.outcome, "failed");
+      assert.match(m.message, /step 2 \(expect\) failed/);
+    } finally {
+      rmSync(build, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "a failureSnapshot hook that throws or hangs costs only its own files",
+  { timeout: 900_000 },
+  () => {
+    for (const mode of ["throws", "hangs"]) {
+      const { build, calls, r, dir, failure } = failingRunWithSnapshot(mode);
+      try {
+        assert.equal(r.status, 1, mode + ": " + r.stdout + r.stderr);
+        assert.equal(readFileSync(calls, "utf8"), "called\n", mode);
+        for (const f of ["observation.json", "surface.png", "backend.log"]) {
+          assert.ok(existsSync(join(failure, f)), `${mode}: ${f}`);
+        }
+        assert.deepEqual(
+          readdirSync(failure).sort(),
+          ["backend.log", "observation.json", "surface.png"],
+          mode,
+        );
+        const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+        assert.equal(m.outcome, "failed", mode);
+        assert.match(m.message, /step 2 \(expect\) failed/, mode);
+      } finally {
+        rmSync(build, { recursive: true, force: true });
+      }
+    }
+  },
+);
+
+test(
+  "a passing run never calls the failureSnapshot hook",
+  { timeout: 600_000 },
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "dvs-pw-snap-pass-"));
+    const calls = join(dir, "calls.txt");
+    try {
+      const r = spawnSync(
+        dvs,
+        [
+          "run",
+          join(scenarios, "drag-to-reorder.yaml"),
+          "--pack",
+          pack,
+          "--backend",
+          snapshotArm,
+          "--record",
+          "always",
+          "--out",
+          join(dir, "rec"),
+        ],
+        {
+          encoding: "utf8",
+          timeout: 600_000,
+          env: { ...process.env, FAILURE_SNAPSHOT_CALLS: calls },
+        },
+      );
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.ok(!existsSync(calls), "the hook ran on a passing run");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
 test(
   "hit names the page object under a point by its semantic locator",
   { timeout: 180_000 },
