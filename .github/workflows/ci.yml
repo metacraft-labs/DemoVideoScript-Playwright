@@ -18,7 +18,7 @@ concurrency:
 jobs:
   lint:
     name: Lint
-    runs-on: [self-hosted, linux, x64]
+    runs-on: [self-hosted, linux, x64, ephemeral]
     steps:
       # The manifest repo holding the workspace locks is private, so
       # `secrets.GITHUB_TOKEN` cannot read it. The app id is an ORG VARIABLE and
@@ -42,11 +42,15 @@ jobs:
 
   test:
     name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        os: [eph-linux-x64, eph-macos-arm64]
+        include:
+          - os: linux-x64
+            runner: [self-hosted, linux, x64, ephemeral]
+          - os: eph-macos-arm64
+            runner: eph-macos-arm64
     steps:
       - name: Generate CI token
         id: app-token
