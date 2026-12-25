@@ -2,19 +2,42 @@
 // of the page, by its keys, not by where it sat among its siblings.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BackendError, SurfaceIndex, type SurfaceNode } from "../src/surface.ts";
+import {
+  BackendError,
+  SurfaceIndex,
+  type SurfaceNode,
+} from "../src/surface.ts";
 
 function screen(rows: string[]): SurfaceNode {
   return {
-    role: "window", keys: [], props: {}, x: 0, y: 0, w: 100, h: 100, visible: true,
+    role: "window",
+    keys: [],
+    props: {},
+    x: 0,
+    y: 0,
+    w: 100,
+    h: 100,
+    visible: true,
     children: rows.map((r, i) => ({
-      role: "row", keys: [["text", r]], props: { text: r }, x: 0, y: i, w: 100, h: 1, visible: true, children: [],
+      role: "row",
+      keys: [["text", r]],
+      props: { text: r },
+      x: 0,
+      y: i,
+      w: 100,
+      h: 1,
+      visible: true,
+      children: [],
     })),
   } as unknown as SurfaceNode;
 }
 
 const row = (text: string, ordinal?: number) =>
-  ({ segments: [{ role: "row", keys: { text }, ...(ordinal ? { ordinal } : {}) }] }) as any;
+  ({
+    segments: [
+      { role: "row", keys: { text }, ...(ordinal ? { ordinal } : {}) },
+    ],
+  }) as any;
 
 function locate(idx: SurfaceIndex, root: SurfaceNode, loc: any): string {
   const r = idx.locate(root, loc);

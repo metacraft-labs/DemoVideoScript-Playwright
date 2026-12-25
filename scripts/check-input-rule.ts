@@ -6,7 +6,8 @@
 //   node scripts/check-input-rule.ts --self-test (the gate fails on a planted call)
 import { readFileSync } from "node:fs";
 
-const FORBIDDEN = /\b(evaluate|evaluateHandle|evaluateAll|dispatchEvent|\$eval|\$\$eval|addScriptTag|exposeFunction|exposeBinding|setInputFiles|fill|selectOption|setChecked|check|uncheck)\s*\(/;
+const FORBIDDEN =
+  /\b(evaluate|evaluateHandle|evaluateAll|dispatchEvent|\$eval|\$\$eval|addScriptTag|exposeFunction|exposeBinding|setInputFiles|fill|selectOption|setChecked|check|uncheck)\s*\(/;
 
 export function violations(source: string): string[] {
   const start = source.indexOf("// --- send: input only");
@@ -25,7 +26,10 @@ export function violations(source: string): string[] {
 const arg = process.argv[2];
 if (arg === "--self-test") {
   const src = readFileSync("src/arm.ts", "utf8");
-  const planted = src.replace("// --- end send", "await page.evaluate(() => 0);\n  // --- end send");
+  const planted = src.replace(
+    "// --- end send",
+    "await page.evaluate(() => 0);\n  // --- end send",
+  );
   if (violations(src).length !== 0 || violations(planted).length !== 1) {
     console.error("input-rule gate self-test failed");
     process.exit(1);

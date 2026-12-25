@@ -32,7 +32,10 @@ export function keyText(n: SurfaceNode): string {
   return `${n.role}[${n.keys.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ")}]`;
 }
 
-function matches(n: SurfaceNode, seg: Extract<Segment, { role: string }>): boolean {
+function matches(
+  n: SurfaceNode,
+  seg: Extract<Segment, { role: string }>,
+): boolean {
   if (n.role !== seg.role) return false;
   for (const [k, v] of Object.entries(seg.keys ?? {})) {
     if (!n.keys.some(([kk, vv]) => kk === k && vv === v)) return false;
@@ -40,7 +43,11 @@ function matches(n: SurfaceNode, seg: Extract<Segment, { role: string }>): boole
   return true;
 }
 
-function pathTo(cur: SurfaceNode, target: SurfaceNode, path: number[]): boolean {
+function pathTo(
+  cur: SurfaceNode,
+  target: SurfaceNode,
+  path: number[],
+): boolean {
   if (cur === target) return true;
   for (let i = 0; i < cur.children.length; i++) {
     path.push(i);
@@ -50,7 +57,10 @@ function pathTo(cur: SurfaceNode, target: SurfaceNode, path: number[]): boolean 
   return false;
 }
 
-function parentOf(cur: SurfaceNode, target: SurfaceNode): SurfaceNode | undefined {
+function parentOf(
+  cur: SurfaceNode,
+  target: SurfaceNode,
+): SurfaceNode | undefined {
   for (const c of cur.children) {
     if (c === target) return cur;
     const p = parentOf(c, target);
@@ -95,7 +105,9 @@ export class SurfaceIndex {
     let cur = root;
     for (const i of path) {
       const key = keyText(cur.children[i]);
-      const nth = cur.children.slice(0, i).filter((c) => keyText(c) === key).length;
+      const nth = cur.children
+        .slice(0, i)
+        .filter((c) => keyText(c) === key).length;
       steps.push({ key, nth });
       cur = cur.children[i];
     }
@@ -108,7 +120,8 @@ export class SurfaceIndex {
     const path = this.ids.get(id);
     if (!path) throw new BackendError("not-found", `no instance ${id}`);
     let n: SurfaceNode | undefined = root;
-    for (const { key, nth } of path) n = n?.children.filter((c) => keyText(c) === key)[nth];
+    for (const { key, nth } of path)
+      n = n?.children.filter((c) => keyText(c) === key)[nth];
     if (!n) throw new BackendError("not-found", `instance ${id} is gone`);
     return n;
   }
@@ -121,7 +134,8 @@ export class SurfaceIndex {
       const seg = locator.segments[k];
       if ("focused" in seg) {
         cur = focusedNode(root);
-        if (!cur) return { outcome: "none", candidates: ["(nothing has focus)"] };
+        if (!cur)
+          return { outcome: "none", candidates: ["(nothing has focus)"] };
         continue;
       }
       if ("ancestor" in seg) {
@@ -135,9 +149,12 @@ export class SurfaceIndex {
       const pool: SurfaceNode[] = [];
       if (!cur && k === 0 && !relative && matches(root, seg)) pool.push(root);
       for (const c of parent.children) if (matches(c, seg)) pool.push(c);
-      const seen = parent.children.filter((c) => c.role === seg.role).map(keyText);
+      const seen = parent.children
+        .filter((c) => c.role === seg.role)
+        .map(keyText);
       if (seg.ordinal) {
-        if (seg.ordinal > pool.length) return { outcome: "none", candidates: seen };
+        if (seg.ordinal > pool.length)
+          return { outcome: "none", candidates: seen };
         cur = pool[seg.ordinal - 1];
       } else if (pool.length === 0) {
         return { outcome: "none", candidates: seen };
@@ -148,17 +165,28 @@ export class SurfaceIndex {
       }
     }
     if (!cur) return { outcome: "none", candidates: [] };
-    return { outcome: "one", instance: this.register(root, cur), role: cur.role };
+    return {
+      outcome: "one",
+      instance: this.register(root, cur),
+      role: cur.role,
+    };
   }
 }
 
-export function readNode(n: SurfaceNode, props: string[]): Record<string, unknown> {
+export function readNode(
+  n: SurfaceNode,
+  props: string[],
+): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const p of props) {
     if (n.unreadable?.[p]) {
-      throw new BackendError("unsupported", `'${p}' of ${keyText(n)} cannot be read: ${n.unreadable[p]}`);
+      throw new BackendError(
+        "unsupported",
+        `'${p}' of ${keyText(n)} cannot be read: ${n.unreadable[p]}`,
+      );
     }
-    if (p === "geometry") out[p] = { x: n.x, y: n.y, w: n.w, h: n.h, visible: n.visible };
+    if (p === "geometry")
+      out[p] = { x: n.x, y: n.y, w: n.w, h: n.h, visible: n.visible };
     else if (p === "present") out[p] = true;
     else if (p in n.props) out[p] = n.props[p];
   }
@@ -166,7 +194,8 @@ export function readNode(n: SurfaceNode, props: string[]): Record<string, unknow
 }
 
 export function hit(root: SurfaceNode, x: number, y: number): string | null {
-  const inside = (n: SurfaceNode) => x >= n.x && x < n.x + n.w && y >= n.y && y < n.y + n.h;
+  const inside = (n: SurfaceNode) =>
+    x >= n.x && x < n.x + n.w && y >= n.y && y < n.y + n.h;
   if (!inside(root)) return null;
   const path = [root];
   for (;;) {

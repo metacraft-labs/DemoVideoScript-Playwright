@@ -37,12 +37,12 @@ the worked example.
 DemoVideoScript is expected at `../DemoVideoScript` (or `DVS_ROOT`). Node, TypeScript,
 Playwright and its browsers come from the dev shell; nothing is installed with npm.
 
-| Recipe | Does |
-|---|---|
-| `just build` | links Playwright and the type declarations into `node_modules`, and builds the runner and the conformance application's web build |
-| `just test` | the conformance suite through the runner (fast and realistic, with every planted defect), the protocol check, and the arm suite |
-| `just lint` | the type check, the generated types against the schema, the input rule, the neutrality scan, `nixfmt` |
-| `python3 tests/mutation/run-dvs4-mutations.py` | every planted defect in the arm must turn the tests red |
+| Recipe                                         | Does                                                                                                                              |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `just build`                                   | links Playwright and the type declarations into `node_modules`, and builds the runner and the conformance application's web build |
+| `just test`                                    | the conformance suite through the runner (fast and realistic, with every planted defect), the protocol check, and the arm suite   |
+| `just lint`                                    | the type check, the generated types against the schema, the input rule, the neutrality scan, `nixfmt`                             |
+| `python3 tests/mutation/run-dvs4-mutations.py` | every planted defect in the arm must turn the tests red                                                                           |
 
 ## License
 

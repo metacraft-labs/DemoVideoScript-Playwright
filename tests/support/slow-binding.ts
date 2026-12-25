@@ -18,20 +18,30 @@ const binding: Binding = {
   roles: {},
   async stage(ctx, use) {
     if (use === "launch-slow") {
-      await ctx.open(pathToFileURL(join(import.meta.dirname, "slow-page.html")).href);
+      await ctx.open(
+        pathToFileURL(join(import.meta.dirname, "slow-page.html")).href,
+      );
       return;
     }
     if (use === "launch-slow-settle") {
-      await ctx.open(pathToFileURL(join(import.meta.dirname, "slow-settle-page.html")).href);
+      await ctx.open(
+        pathToFileURL(join(import.meta.dirname, "slow-settle-page.html")).href,
+      );
       return;
     }
-    if (use !== "launch-slow-load") throw new Error(`no stage procedure '${use}'`);
+    if (use !== "launch-slow-load")
+      throw new Error(`no stage procedure '${use}'`);
     const delay = Number(process.env.DVS_PW_SLOW_LOAD_MS ?? 35_000);
-    const html = readFileSync(join(import.meta.dirname, "slow-page.html"), "utf8")
-      .replace("</body>", '<img src="/held.png" alt=""></body>');
+    const html = readFileSync(
+      join(import.meta.dirname, "slow-page.html"),
+      "utf8",
+    ).replace("</body>", '<img src="/held.png" alt=""></body>');
     const server = createServer((req, res) => {
       if (req.url === "/held.png") {
-        setTimeout(() => { res.writeHead(404); res.end(); }, delay);
+        setTimeout(() => {
+          res.writeHead(404);
+          res.end();
+        }, delay);
         return;
       }
       res.writeHead(200, { "content-type": "text/html" });
@@ -44,11 +54,24 @@ const binding: Binding = {
   },
   async surface(ctx) {
     const text = await ctx.page!.locator("#text").textContent();
-    return { role: "screen", keys: [], props: { text }, x: 0, y: 0, w: 100, h: 20, visible: true,
-             children: [] };
+    return {
+      role: "screen",
+      keys: [],
+      props: { text },
+      x: 0,
+      y: 0,
+      w: 100,
+      h: 20,
+      visible: true,
+      children: [],
+    };
   },
-  async condition() { return undefined; },
-  async resolveChord() { return null; },
+  async condition() {
+    return undefined;
+  },
+  async resolveChord() {
+    return null;
+  },
 };
 
 export default binding;

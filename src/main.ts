@@ -30,7 +30,9 @@ if (!bindingPath) {
 }
 
 const { chromium } = await import("playwright-core");
-const binding: Binding = (await import(pathToFileURL(resolve(bindingPath)).href)).default;
+const binding: Binding = (
+  await import(pathToFileURL(resolve(bindingPath)).href)
+).default;
 const arm = new Arm(binding, defect, chromium);
 
 const out = (m: unknown) => process.stdout.write(JSON.stringify(m) + "\n");
@@ -43,7 +45,11 @@ rl.on("line", (line) => {
     try {
       req = JSON.parse(line);
     } catch {
-      out({ id: null, ok: false, error: { kind: "protocol", message: `not JSON: ${line.slice(0, 80)}` } });
+      out({
+        id: null,
+        ok: false,
+        error: { kind: "protocol", message: `not JSON: ${line.slice(0, 80)}` },
+      });
       return;
     }
     try {
@@ -51,7 +57,11 @@ rl.on("line", (line) => {
       out({ ...res, id: req.id, ok: true });
     } catch (e: any) {
       const kind = e instanceof BackendError ? e.kind : "internal";
-      out({ id: req.id ?? null, ok: false, error: { kind, message: String(e?.message ?? e) } });
+      out({
+        id: req.id ?? null,
+        ok: false,
+        error: { kind, message: String(e?.message ?? e) },
+      });
     }
     if (req.call === "shutdown") process.exit(0);
   });

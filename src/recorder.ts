@@ -56,13 +56,20 @@ export class PageRecorder {
 
   private fps: number;
 
-  private constructor(file: string, startedAt: number, ff: ChildProcess | undefined, fps: number) {
+  private constructor(
+    file: string,
+    startedAt: number,
+    ff: ChildProcess | undefined,
+    fps: number,
+  ) {
     this.file = file;
     this.startedAt = startedAt;
     this.ff = ff;
     this.fps = fps;
     ff?.stderr?.on("data", (d) => (this.stderr += String(d)));
-    this.exited = ff ? new Promise((resolve) => ff.on("close", (code) => resolve(code))) : Promise.resolve(0);
+    this.exited = ff
+      ? new Promise((resolve) => ff.on("close", (code) => resolve(code)))
+      : Promise.resolve(0);
     ff?.on("error", (e) => (this.broken = String(e)));
     ff?.stdin?.on("error", (e) => (this.broken ||= String(e)));
   }
@@ -70,46 +77,94 @@ export class PageRecorder {
   /**
    * Starts recording `page` into `file` (Matroska). The video's time 0 is now.
    */
-  static async start(page: Page, file: string, fps = RECORDING_FPS,
-                     videoStartedAt?: number): Promise<PageRecorder> {
+  static async start(
+    page: Page,
+    file: string,
+    fps = RECORDING_FPS,
+    videoStartedAt?: number,
+  ): Promise<PageRecorder> {
     mkdirSync(dirname(file), { recursive: true });
-    if (!hasDevToolsProtocol(page)) return PageRecorder.playwrightVideo(page, file, fps, videoStartedAt);
+    if (!hasDevToolsProtocol(page))
+      return PageRecorder.playwrightVideo(page, file, fps, videoStartedAt);
     const startedAt = Date.now();
-    const ff = spawn(process.env.FFMPEG_BIN ?? "ffmpeg", [
-      "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-      // no probing: the input is known, and probing would hold back the
-      // first megabytes of frames instead of encoding them as they come
-      "-probesize", "32", "-analyzeduration", "0",
-      "-f", "image2pipe", "-framerate", String(fps), "-c:v", "png", "-i", "pipe:0",
-      // lossless RGB: the recording is the source of a video, not the video;
-      // the composition's one final encode is the only lossy one
-      "-c:v", "libx264rgb", "-qp", "0", "-preset", "ultrafast", "-bf", "0", "-pix_fmt", "rgb24",
-      // a few encoder threads: x264 holds back as many frames as it has
-      // threads, and on a many-core host that kept every frame of a short
-      // recording out of the file until the stop
-      "-threads", "4",
-      // a cluster a second, written out at once: the file keeps up with the
-      // recording, and a run that dies keeps the video up to that second
-      "-flush_packets", "1", "-cluster_time_limit", "1000",
-      "-f", "matroska", file,
-    ], { stdio: ["pipe", "ignore", "pipe"] });
+    const ff = spawn(
+      process.env.FFMPEG_BIN ?? "ffmpeg",
+      [
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-y",
+        // no probing: the input is known, and probing would hold back the
+        // first megabytes of frames instead of encoding them as they come
+        "-probesize",
+        "32",
+        "-analyzeduration",
+        "0",
+        "-f",
+        "image2pipe",
+        "-framerate",
+        String(fps),
+        "-c:v",
+        "png",
+        "-i",
+        "pipe:0",
+        // lossless RGB: the recording is the source of a video, not the video;
+        // the composition's one final encode is the only lossy one
+        "-c:v",
+        "libx264rgb",
+        "-qp",
+        "0",
+        "-preset",
+        "ultrafast",
+        "-bf",
+        "0",
+        "-pix_fmt",
+        "rgb24",
+        // a few encoder threads: x264 holds back as many frames as it has
+        // threads, and on a many-core host that kept every frame of a short
+        // recording out of the file until the stop
+        "-threads",
+        "4",
+        // a cluster a second, written out at once: the file keeps up with the
+        // recording, and a run that dies keeps the video up to that second
+        "-flush_packets",
+        "1",
+        "-cluster_time_limit",
+        "1000",
+        "-f",
+        "matroska",
+        file,
+      ],
+      { stdio: ["pipe", "ignore", "pipe"] },
+    );
     const r = new PageRecorder(file, startedAt, ff, fps);
     try {
       r.cdp = await page.context().newCDPSession(page);
-      const shot = await r.cdp.send("Page.captureScreenshot", { format: "png" });
+      const shot = await r.cdp.send("Page.captureScreenshot", {
+        format: "png",
+      });
       r.frame(Buffer.from(shot.data, "base64"), startedAt);
       r.cdp.on("Page.screencastFrame", (e) => {
-        r.cdp?.send("Page.screencastFrameAck", { sessionId: e.sessionId }).catch(() => {});
+        r.cdp
+          ?.send("Page.screencastFrameAck", { sessionId: e.sessionId })
+          .catch(() => {});
         r.frame(Buffer.from(e.data, "base64"), Date.now());
       });
-      await r.cdp.send("Page.startScreencast", { format: "png", everyNthFrame: 1 });
+      await r.cdp.send("Page.startScreencast", {
+        format: "png",
+        everyNthFrame: 1,
+      });
       // a page that does not repaint sends no frames: its last frame goes on
       // into the file every second all the same
       r.timer = setInterval(() => r.fill(Date.now()), 1000);
       r.timer.unref();
     } catch (e) {
       await r.abort();
-      throw new BackendError("internal", `recording the page: ${String((e as Error)?.message ?? e)}`);
+      throw new BackendError(
+        "internal",
+        `recording the page: ${String((e as Error)?.message ?? e)}`,
+      );
     }
     return r;
   }
@@ -120,16 +175,28 @@ export class PageRecorder {
    * or now if the opener did not say). Its file exists once the page closes;
    * `finalize` remuxes it into `file`'s Matroska.
    */
-  private static playwrightVideo(page: Page, file: string, fps: number,
-                                 videoStartedAt?: number): PageRecorder {
+  private static playwrightVideo(
+    page: Page,
+    file: string,
+    fps: number,
+    videoStartedAt?: number,
+  ): PageRecorder {
     const video = page.video();
     if (!video) {
-      const engine = page.context().browser()?.browserType().name() ?? "this browser";
-      throw new BackendError("unsupported",
+      const engine =
+        page.context().browser()?.browserType().name() ?? "this browser";
+      throw new BackendError(
+        "unsupported",
         `recording the page: ${engine} has no DevTools protocol to screencast, and the page's context ` +
-        `was opened without Playwright's recordVideo, the recording used in its place`);
+          `was opened without Playwright's recordVideo, the recording used in its place`,
+      );
     }
-    const r = new PageRecorder(file, videoStartedAt ?? Date.now(), undefined, fps);
+    const r = new PageRecorder(
+      file,
+      videoStartedAt ?? Date.now(),
+      undefined,
+      fps,
+    );
     r.capture = "playwright-recordVideo";
     r.video = video;
     return r;
@@ -146,17 +213,38 @@ export class PageRecorder {
       return;
     }
     const src = await this.video!.path();
-    const ff = spawn(process.env.FFMPEG_BIN ?? "ffmpeg",
-      ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", src, "-c", "copy", "-f", "matroska", out],
-      { stdio: ["ignore", "ignore", "pipe"] });
+    const ff = spawn(
+      process.env.FFMPEG_BIN ?? "ffmpeg",
+      [
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-y",
+        "-i",
+        src,
+        "-c",
+        "copy",
+        "-f",
+        "matroska",
+        out,
+      ],
+      { stdio: ["ignore", "ignore", "pipe"] },
+    );
     let err = "";
     ff.stderr?.on("data", (d) => (err += String(d)));
     const code = await new Promise<number | null>((resolve) => {
       ff.on("close", resolve);
-      ff.on("error", (e) => { err ||= String(e); resolve(-1); });
+      ff.on("error", (e) => {
+        err ||= String(e);
+        resolve(-1);
+      });
     });
     if (code !== 0) {
-      throw new BackendError("internal", `remuxing Playwright's video ${src} into ${out}: ${err.trim() || `ffmpeg exited ${code}`}`);
+      throw new BackendError(
+        "internal",
+        `remuxing Playwright's video ${src} into ${out}: ${err.trim() || `ffmpeg exited ${code}`}`,
+      );
     }
   }
 
@@ -170,7 +258,9 @@ export class PageRecorder {
   /** Repeats the last frame up to the frame slot that `at` falls in. */
   private fill(at: number, inclusive = false): void {
     if (!this.last || this.broken) return;
-    const slot = Math.floor(((at - this.startedAt) * this.fps) / 1000) + (inclusive ? 1 : 0);
+    const slot =
+      Math.floor(((at - this.startedAt) * this.fps) / 1000) +
+      (inclusive ? 1 : 0);
     while (this.written < slot) {
       this.ff!.stdin!.write(this.last);
       this.written++;
@@ -196,8 +286,10 @@ export class PageRecorder {
     this.ff!.stdin!.end();
     const code = await this.exited;
     if (code !== 0 || this.broken) {
-      throw new BackendError("internal",
-        `encoding the recording ${this.file}: ${this.broken || `ffmpeg exited ${code}`} ${this.stderr.trim()}`);
+      throw new BackendError(
+        "internal",
+        `encoding the recording ${this.file}: ${this.broken || `ffmpeg exited ${code}`} ${this.stderr.trim()}`,
+      );
     }
     return (this.written * 1000) / this.fps;
   }

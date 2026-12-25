@@ -18,7 +18,12 @@ const binding: Binding = {
     if (use !== "launch-slow") throw new Error(`no stage procedure '${use}'`);
     app = await _electron.launch({
       executablePath: process.env.ELECTRON_BIN ?? "electron",
-      args: [...(process.env.DISPLAY ? [] : ["--ozone-platform=headless"]), "--disable-gpu", "--no-sandbox", join(import.meta.dirname, "electron-app", "main.cjs")],
+      args: [
+        ...(process.env.DISPLAY ? [] : ["--ozone-platform=headless"]),
+        "--disable-gpu",
+        "--no-sandbox",
+        join(import.meta.dirname, "electron-app", "main.cjs"),
+      ],
     });
     ctx.page = await app.firstWindow();
     await ctx.page.waitForLoadState("load");
