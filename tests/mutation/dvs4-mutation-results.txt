@@ -1,0 +1,62 @@
+# dvs4 mutation results — 2026-12-02 21:32:19 +0200
+# kill command: bash -c just lint-types lint-input-rule && just build test-arm && just test-conformance test-protocol
+# clean run 394.0s; each arm's limit 1182s; a TIMEOUT counts as killed (the clean run finished within half the limit)
+
+KILLED   P1      108.6s  a locator resolving the first of several candidates instead of reporting ambiguity
+           |     diff: 'simple'
+           |   }
+           | error: Recipe `test-arm` failed on line 57 with exit code 1
+KILLED   P2      348.7s  a click's modifiers dropped
+           | PROBLEM notes/hover-and-modifiers (fast): failed: step 12 (expect) failed: 'note-list/note[title="Groceries"]' selected is true, expected false
+           | PROBLEM notes/hover-and-modifiers (realistic): failed: step 12 (expect) failed: 'note-list/note[title="Groceries"]' selected is true, expected false
+           | error: Recipe `test-conformance` failed on line 50 with exit code 1
+KILLED   P3       91.4s  a stale read: the page is not re-read
+           |     diff: 'simple'
+           |   }
+           | error: Recipe `test-arm` failed on line 57 with exit code 1
+KILLED   P4        3.4s  the protocol types drifting from the schema
+           | node scripts/gen-protocol-types.ts ../DemoVideoScript/schemas/v1/backend-protocol.schema.json --check
+           | src/protocol.ts is stale: run scripts/gen-protocol-types.ts
+           | error: Recipe `lint-types` failed on line 64 with exit code 1
+KILLED   P5        2.9s  script injection on the send path
+           | node scripts/check-input-rule.ts
+           | script injection on the send path: line 243: await page.evaluate(() => 0);
+           | error: Recipe `lint-input-rule` failed on line 67 with exit code 1
+KILLED   P6       84.5s  settled after one quiet window: before the page stopped changing
+           |     diff: 'simple'
+           |   }
+           | error: Recipe `test-arm` failed on line 57 with exit code 1
+KILLED   P6b      75.4s  settled reported at once
+           |     diff: 'simple'
+           |   }
+           | error: Recipe `test-arm` failed on line 57 with exit code 1
+KILLED   P7      120.6s  a recorded frame shown once, however long it stayed on screen: the video shorter than the run
+           |     diff: 'simple'
+           |   }
+           | error: Recipe `test-arm` failed on line 57 with exit code 1
+KILLED   P8      113.1s  a page still redrawing at the settle timeout reported as not progressing
+           |     diff: 'simple'
+           |   }
+           | error: Recipe `test-arm` failed on line 57 with exit code 1
+KILLED   P9      117.4s  a Firefox page screencast through the DevTools protocol it does not have
+           |     diff: 'simple'
+           |   }
+           | error: Recipe `test-arm` failed on line 57 with exit code 1
+KILLED   P10     111.6s  the arm's Firefox contexts opened without the recordVideo its recording needs
+           |     diff: 'simple'
+           |   }
+           | error: Recipe `test-arm` failed on line 57 with exit code 1
+KILLED   P11     113.2s  a recording that does not say how it was captured: the lower-fidelity capture silent
+           |     diff: 'simple'
+           |   }
+           | error: Recipe `test-arm` failed on line 57 with exit code 1
+KILLED   P12     110.3s  Playwright's video moved as if it were the screencast's file, not remuxed once its page closed
+           |     dest: '/tmp/nix-shell.UeD6Ic/dvs-pw-recorder-ff-2aFJlB/session.mkv'
+           |   }
+           | error: Recipe `test-arm` failed on line 57 with exit code 1
+KILLED   P13       3.1s  a page opened without recordVideo recorded as nothing instead of refused
+           | src/recorder.ts(134,5): error TS2322: Type 'Video | null' is not assignable to type 'Video | undefined'.
+           |   Type 'null' is not assignable to type 'Video | undefined'.
+           | error: Recipe `lint-types` failed on line 63 with exit code 2
+
+14/14 killed, 0 survived
